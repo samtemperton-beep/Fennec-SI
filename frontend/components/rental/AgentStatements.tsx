@@ -174,7 +174,7 @@ export function AgentStatements({ property, statements, missing, estimated, onCh
 
       {(missing.length > 0 || estimated.length > 0) && (
         <p style={{ ...SUB, marginBottom: 12 }}>
-          {missing.length > 0 && <>No statement for {missing.map(monthName).join(', ')}. {property.agent_fee_pct ? 'Those months are estimated from the fee above until you upload it.' : 'Upload it, or set their fee above to estimate it.'} </>}
+          {missing.length > 0 && <>No statement for {missing.map(monthName).join(', ')}. {property.agent_fee_pct ? `${missing.length === 1 ? 'It is' : 'They are'} estimated from the fee above until you upload ${missing.length === 1 ? 'it' : 'them'}.` : `Upload ${missing.length === 1 ? 'it' : 'them'}, or set their fee above to estimate ${missing.length === 1 ? 'it' : 'them'}.`} </>}
           {estimated.length > 0 && <>Estimated fees (from {property.agent_fee_pct}%{property.agent_fee_plus_gst === false ? '' : ' + GST'}): {estimated.map(e => `${monthName(e.month)} ${money(e.fee)}`).join(', ')}. Payments that include utility repayments make these a little high.</>}
         </p>
       )}
