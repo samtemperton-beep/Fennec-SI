@@ -60,6 +60,39 @@ export function groupOf(insurer: string) {
   const i = insurer.toLowerCase()
   return GROUPS.find(g => g.brands.some(b => i === b || i.startsWith(b + ' ') || i.includes(b + ' insurance') || (b.length > 3 && i.includes(b)))) ?? null
 }
+/** House, contents and car insurers that dropped multi-policy discounts in 2025–26
+ *  (Consumer NZ, NZ Herald), so holding several policies with them no longer saves. */
+const NO_MULTI_POLICY = ['ami', 'state', 'aa', 'tower']
+export function dropsMultiPolicy(insurer: string) {
+  const i = insurer.toLowerCase().trim()
+  return NO_MULTI_POLICY.some(b => i === b || i.startsWith(b + ' '))
+}
+
+/** Life and health bundle discounts, from each insurer's own pages. Terms change: check when quoting. */
+export const BUNDLES_CHECKED = 'November 2026'
+export const LIFE_HEALTH_BUNDLES: { insurer: string; match: string[]; discount: string; how: string; url: string }[] = [
+  { insurer: 'Southern Cross', match: ['southern cross'], discount: '10% off life cover',
+    how: "While you're a Southern Cross health member. The life policy is with Chubb Life; tell them you're a member, as it isn't backdated.",
+    url: 'https://www.southerncross.co.nz/society/for-members/member-discounts-and-offers/southern-cross-life-insurance' },
+  { insurer: 'nib', match: ['nib'], discount: '10% off the health premium',
+    how: "Only when you apply for nib health (Ultimate Health, Ultimate Health Max or Easy Health) and nib Ultimate Life & Living at the same time.",
+    url: 'https://www.nib.co.nz/' },
+  { insurer: 'AIA', match: ['aia'], discount: 'Up to 15% (multi-benefit)',
+    how: "Life cover plus another cover such as trauma (10% for life plus trauma). Health insurance doesn't count towards it. AIA Vitality is a separate 10–20% if you take part.",
+    url: 'https://www.aia.co.nz/en/our-products/multi-benefit-discount.html' },
+  { insurer: 'Partners Life', match: ['partners life'], discount: 'Up to 15% (multi-benefit), plus a loyalty discount',
+    how: "Life, trauma and private medical in one plan; the loyalty discount grows each year the policy stays in force. Ask whether health counts towards the 15%.",
+    url: 'https://partnerslife.co.nz/' },
+  { insurer: 'AA', match: ['aa'], discount: '5% off each',
+    how: "An AA Membership perk on AA Life and AA Health, not a bundle discount. Only worth it if you're already a member.",
+    url: 'https://www.aa.co.nz/membership/benefits-and-discounts/' },
+]
+export function bundleFor(insurer: string) {
+  const i = insurer.toLowerCase().trim()
+  return LIFE_HEALTH_BUNDLES.find(b => b.match.some(m => i === m || i.startsWith(m + ' ') || (m.length > 3 && i.includes(m)))) ?? null
+}
+const PERSONAL: Kind[] = ['life', 'health', 'income']
+
 const OTHERS: Record<string, string[]> = {
   landlord: ['Tower', 'AA Insurance', 'Youi', 'Initio (landlord specialist)', 'AMI', 'State', 'an insurance broker'],
   home: ['Tower', 'AA Insurance', 'Youi', 'AMI', 'State', 'Cove', 'an insurance broker'],
@@ -167,15 +200,29 @@ export function checkPolicy(p: Policy, ctx: { paidLast12?: number | null; rental
   if (d.optional_added?.length) levers.push(`dropping add-ons you wouldn't claim on (${d.optional_added.join(', ')})`)
   if (p.pay_frequency && p.pay_frequency !== 'annual') levers.push(`whether paying once a year costs less than paying ${p.pay_frequency}`)
   const sameInsurer = ctx.others.filter(o => o.id !== p.id && o.insurer.toLowerCase() === p.insurer.toLowerCase())
-  levers.push(sameInsurer.length ? `the multi-policy discount for your ${sameInsurer.map(o => `${KIND_LABEL[o.kind].toLowerCase()}${o.holder === 'partner' ? ' (partner\'s)' : ''}`).join(' and ')} policy with them` : 'a multi-policy discount if you move other policies (or your partner\'s) to the same insurer')
-  out.push({ level: 'saving', title: 'Ways to bring the price down', detail: `Ask about ${levers.join('; ')}.` })
+  const personal = PERSONAL.includes(p.kind)
+  if (personal) {
+    const b = bundleFor(p.insurer)
+    levers.push(b ? `${b.insurer}'s bundle discount, ${b.discount}:${b.how.charAt(0).toLowerCase()}${b.how.slice(1).replace(/\.$/, '')}`
+      : 'a discount for holding life and health with one insurer (see Life and health bundle discounts below)')
+  } else if (!dropsMultiPolicy(p.insurer)) {
+    levers.push(sameInsurer.length
+      ? `whether the multi-policy discount still applies to your ${sameInsurer.map(o => `${KIND_LABEL[o.kind].toLowerCase()}${o.holder === 'partner' ? ' (partner\'s)' : ''}`).join(' and ')} policy with them`
+      : 'whether they give a multi-policy discount (several big insurers have dropped theirs)')
+  }
+  if (levers.length) out.push({ level: 'saving', title: 'Ways to bring the price down', detail: `Ask about ${levers.join('; ')}.` })
+  if (!personal && dropsMultiPolicy(p.insurer)) out.push({ level: 'info', title: `${p.insurer} no longer gives a multi-policy discount`,
+    detail: 'AMI, State, AA and Tower dropped them in 2025–26, so keeping several policies with them doesn\'t save anything. Compare each policy on its own price.' })
 
   // 6. Bundling across the household.
-  const elsewhere = ctx.others.filter(o => o.id !== p.id && o.insurer.toLowerCase() !== p.insurer.toLowerCase())
-  if (elsewhere.length) {
+  const elsewhere = ctx.others.filter(o => o.id !== p.id && o.insurer.toLowerCase() !== p.insurer.toLowerCase() && PERSONAL.includes(o.kind) === PERSONAL.includes(p.kind))
+  if (elsewhere.length && (PERSONAL.includes(p.kind) || !dropsMultiPolicy(p.insurer))) {
     const byInsurer = [...new Set(elsewhere.map(o => o.insurer))]
+    const stillBundles = byInsurer.filter(i => !dropsMultiPolicy(i))
     out.push({ level: 'saving', title: `Your household's policies are with ${byInsurer.length + 1} insurers`,
-      detail: `Others are with ${byInsurer.join(', ')}. Insurers usually discount several policies held together, and some count a partner at the same address. Get a bundled quote from ${byInsurer[0]} for this one too, and compare.` })
+      detail: PERSONAL.includes(p.kind)
+        ? `Others are with ${byInsurer.join(', ')}. Some insurers discount life and health held together (see Life and health bundle discounts below). Compare a bundled quote with keeping them apart; the cover and how each treats conditions you already have matter more than the discount.`
+        : `Others are with ${byInsurer.join(', ')}. Some insurers still discount several policies held together (AMI, State, AA and Tower no longer do). Ask ${p.insurer} whether it would discount the others too${stillBundles.length ? `, or ${stillBundles[0]} to quote this one` : ''}, and compare.` })
   }
 
   // 7. Shopping around, and switching safely.

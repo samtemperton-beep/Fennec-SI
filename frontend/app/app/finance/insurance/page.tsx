@@ -10,6 +10,7 @@ import { askFennec } from '@/lib/askFennec'
 import { PolicyForm, EMPTY_POLICY } from '@/components/insurance/PolicyForm'
 import { RebuildEstimate } from '@/components/insurance/RebuildEstimate'
 import { Estimators } from '@/components/insurance/Estimators'
+import { BundleDiscounts } from '@/components/insurance/BundleDiscounts'
 import { checkPolicy, policyText, money, fmtDate, daysUntil, KIND_LABEL, type Policy, type PolicyDraft, type Finding } from '@/lib/insurance'
 
 const supabase = createClient()
@@ -131,7 +132,7 @@ export default function InsurancePage() {
           <IconPlus size={15} /> Add one by hand
         </button>
       </div>
-      <p style={{ ...SUB, marginTop: -12, marginBottom: 20 }}>Add your partner&apos;s policies by hand (insurer and type is enough) so Fennec can spot bundling discounts.</p>
+      <p style={{ ...SUB, marginTop: -12, marginBottom: 20 }}>Add your partner&apos;s policies by hand (insurer and type is enough) so Fennec can spot bundles worth asking about.</p>
 
       {editing && (
         <div className="card" style={{ padding: 20, marginBottom: 20 }}>
@@ -213,6 +214,7 @@ export default function InsurancePage() {
         )
       })}
 
+      <BundleDiscounts policies={policies} />
       <Estimators />
     </div>
   )
