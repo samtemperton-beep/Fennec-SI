@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import { askFennec } from '@/lib/askFennec'
-import { lifeNeed, loadLifeDefaults, healthCost, carCompare, type LifeInputs, type HealthInputs, type CarInputs } from '@/lib/insuranceTools'
+import { lifeNeed, loadLifeDefaults, healthCost, carCompare, lifetimeCost, RISE_GUESS, type LifeInputs, type HealthInputs, type CarInputs, type CostLine } from '@/lib/insuranceTools'
+import { KIND_LABEL, type Kind } from '@/lib/insurance'
 
 // Finance → Insurance → Estimate tools: life cover, health cover, car cover.
 // Health and car inputs stay in this browser (localStorage) so they're there
@@ -193,9 +194,125 @@ function CarTool() {
   )
 }
 
+// ── Over the years ─────────────────────────────────────────────────────────
+
+interface Saved { age: number; until: number; growth: number; lifeQuote: number; lifeCover: number; healthQuote: number; rises: Record<string, number>; off: string[] }
+const YEARS0: Saved = { age: 0, until: 65, growth: 4, lifeQuote: 0, lifeCover: 0, healthQuote: 0, rises: {}, off: [] }
+
+function YearsTool() {
+  const [s, setS] = useStored<Saved>('fennec.ins.years', YEARS0)
+  const [policies, setPolicies] = useState<{ id: string; kind: string; insurer: string; label: string | null; premium_total: number | null; sum_insured: number | null }[]>([])
+  useEffect(() => {
+    supabase.from('insurance_policies').select('id, kind, insurer, label, premium_total, sum_insured, holder')
+      .then(({ data }) => setPolicies(((data ?? []) as any[]).filter(p => p.holder !== 'partner' && Number(p.premium_total) > 0)))
+  }, [])
+  const set = (k: keyof Saved) => (v: any) => setS(x => ({ ...x, [k]: v }))
+  const hasLife = policies.some(p => p.kind === 'life'), hasHealth = policies.some(p => p.kind === 'health')
+
+  const lines: CostLine[] = [
+    ...policies.map(p => ({
+      key: p.id, label: `${KIND_LABEL[p.kind as Kind] ?? p.kind} (${p.insurer}${p.label ? `, ${p.label}` : ''})`,
+      annual: Number(p.premium_total), cover: p.kind === 'life' || p.kind === 'home' || p.kind === 'landlord' ? Number(p.sum_insured) || null : null,
+      rise: s.rises[p.id] ?? RISE_GUESS[p.kind] ?? 5, on: !s.off.includes(p.id),
+    })),
+    ...(!hasLife ? [{ key: 'lifeQuote', label: 'Life (a quote)', annual: s.lifeQuote * 12, cover: s.lifeCover || null, rise: s.rises.lifeQuote ?? RISE_GUESS.life, on: !s.off.includes('lifeQuote') }] : []),
+    ...(!hasHealth ? [{ key: 'healthQuote', label: 'Health (a quote)', annual: s.healthQuote * 12, cover: null, rise: s.rises.healthQuote ?? RISE_GUESS.health, on: !s.off.includes('healthQuote') }] : []),
+  ]
+  const years = s.age > 0 && s.until > s.age ? s.until - s.age : 25
+  const r = lifetimeCost(lines, years, s.growth)
+  const at = (y: number) => r.byYear[Math.min(y, r.byYear.length) - 1]
+  const marks = [5, 10, 20, 30, 40].filter(y => y < years).concat(years)
+  const ageAt = (y: number) => (s.age > 0 ? ` (age ${s.age + y})` : '')
+  const setRise = (key: string, v: number) => setS(x => ({ ...x, rises: { ...x.rises, [key]: v } }))
+  const toggle = (key: string) => setS(x => ({ ...x, off: x.off.includes(key) ? x.off.filter(k => k !== key) : [...x.off, key] }))
+
+  return (
+    <div>
+      <p style={{ ...SUB, marginBottom: 12 }}>
+        What your insurance could cost in total over the years as premiums rise, against putting the same money into a rainy-day fund instead.
+        Starts from the policies saved above; add a life or health quote to see what it would add.
+      </p>
+      <div style={GRID}>
+        <Num label="Your age" value={s.age} onChange={set('age')} hint="Life and health premiums rise with it" />
+        <Num label="Until age" value={s.until} onChange={set('until')} hint={s.age > 0 ? `${years} years` : 'Add your age; 25 years until then'} />
+        <Num label="Savings return" suffix="%" value={s.growth} onChange={set('growth')} hint="After tax and fees, if saved instead" />
+        {!hasLife && <Num label="Life quote a month" value={s.lifeQuote} onChange={set('lifeQuote')} hint="Optional" />}
+        {!hasLife && s.lifeQuote > 0 && <Num label="Life cover amount" value={s.lifeCover} onChange={set('lifeCover')} hint="What it would pay out" />}
+        {!hasHealth && <Num label="Health quote a month" value={s.healthQuote} onChange={set('healthQuote')} hint="Optional" />}
+      </div>
+
+      {lines.some(l => l.annual > 0) && (
+        <>
+          <div style={{ marginTop: 14, overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead>
+                <tr style={{ color: 'var(--text2)', textAlign: 'left' }}>
+                  <th style={{ padding: '6px 4px' }}>Include</th><th style={{ padding: '6px 4px' }}>Cover</th>
+                  <th style={{ padding: '6px 4px', textAlign: 'right' }}>A year now</th><th style={{ padding: '6px 4px', textAlign: 'right' }}>Rise a year</th>
+                  <th style={{ padding: '6px 4px', textAlign: 'right' }}>Over {years} years</th><th style={{ padding: '6px 4px' }}>Saved instead would match the payout</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.filter(l => l.annual > 0).map(l => {
+                  const d = r.lines.find(x => x.key === l.key)
+                  return (
+                    <tr key={l.key} style={{ borderTop: '1px solid var(--border)', opacity: l.on ? 1 : 0.5 }}>
+                      <td style={{ padding: '6px 4px' }}><input type="checkbox" checked={l.on} onChange={() => toggle(l.key)} aria-label={`Include ${l.label}`} /></td>
+                      <td style={{ padding: '6px 4px' }}>{l.label}</td>
+                      <td style={{ padding: '6px 4px', textAlign: 'right' }}>{nzd.format(l.annual)}</td>
+                      <td style={{ padding: '6px 4px', textAlign: 'right' }}>
+                        <input inputMode="decimal" aria-label={`Yearly rise for ${l.label}`} value={String(l.rise)} style={{ ...INPUT, width: 56, padding: '3px 6px', fontSize: 12, textAlign: 'right' }}
+                          onChange={e => { const n = Number(e.target.value.replace(/[%\s]/g, '')); setRise(l.key, Number.isFinite(n) ? n : 0) }} />%
+                      </td>
+                      <td style={{ padding: '6px 4px', textAlign: 'right', fontWeight: 600 }}>{d ? nzd.format(d.paid) : '–'}</td>
+                      <td style={{ padding: '6px 4px', color: 'var(--text2)' }}>
+                        {!d ? '' : !l.cover ? 'No set payout' : d.matchYear ? `Year ${d.matchYear}${ageAt(d.matchYear)}, for ${nzd.format(l.cover)}` : `Not within ${years} years (${nzd.format(l.cover)})`}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ ...GRID, marginTop: 14 }}>
+            <Result label={`All premiums over ${years} years`} value={nzd.format(r.paid)} note={`${nzd.format(r.byYear[0]?.premium ?? 0)} this year, ${nzd.format(r.byYear[r.byYear.length - 1]?.premium ?? 0)} in the last year`} />
+            <Result label="Saved and invested instead" value={nzd.format(r.fund)} note={`At ${s.growth}% a year`} />
+          </div>
+
+          <div style={{ marginTop: 12, overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead><tr style={{ color: 'var(--text2)', textAlign: 'left' }}>
+                <th style={{ padding: '6px 4px' }}>After</th><th style={{ padding: '6px 4px', textAlign: 'right' }}>Premium that year</th>
+                <th style={{ padding: '6px 4px', textAlign: 'right' }}>Paid so far</th><th style={{ padding: '6px 4px', textAlign: 'right' }}>Rainy-day fund instead</th>
+              </tr></thead>
+              <tbody>
+                {[...new Set(marks)].map(y => { const row = at(y); return row && (
+                  <tr key={y} style={{ borderTop: '1px solid var(--border)' }}>
+                    <td style={{ padding: '6px 4px' }}>{y} years{ageAt(y)}</td>
+                    <td style={{ padding: '6px 4px', textAlign: 'right' }}>{nzd.format(row.premium)}</td>
+                    <td style={{ padding: '6px 4px', textAlign: 'right' }}>{nzd.format(row.paid)}</td>
+                    <td style={{ padding: '6px 4px', textAlign: 'right' }}>{nzd.format(row.fund)}</td>
+                  </tr>
+                ) })}
+              </tbody>
+            </table>
+          </div>
+
+          <p style={{ ...SUB, marginTop: 10 }}>
+            How to read it: a rainy-day fund is better value for costs you could cover yourself (a higher excess, GP visits, a smaller procedure after a few years of saving). Insurance is for what savings can&apos;t cover in time: a house rebuild or a life payout is needed in full, possibly in year one, when the fund is still small. A common middle path is to keep cover for the big risks, take higher excesses, and save the difference.
+            {' '}Stepped life premiums rise faster after about 50; level premiums cost more now but stay flat, and many people reduce life cover as the mortgage falls and children leave home. Rises are guesses you can change; insurers set the real ones each year.
+          </p>
+        </>
+      )}
+      <button type="button" style={ASK} onClick={() => askFennec(`Help me weigh insurance against saving it myself. Over ${years} years${s.age ? ` (age ${s.age} to ${s.until})` : ''} my premiums would total about ${nzd.format(r.paid)}, or ${nzd.format(r.fund)} if saved at ${s.growth}%. By cover: ${r.lines.map(l => `${l.label} ${nzd.format(l.annual)} a year rising ${l.rise}%: ${nzd.format(l.paid)} in total${l.cover ? `, payout ${nzd.format(l.cover)}, saved money would match it ${l.matchYear ? `in year ${l.matchYear}` : 'never in that time'}` : ''}`).join('; ')}. Which cover is worth keeping, which could I self-insure, and how could I pay less?`)}>Ask Fennec about this</button>
+    </div>
+  )
+}
+
 export function Estimators() {
-  const [tab, setTab] = useState<'life' | 'health' | 'car'>('life')
-  const TABS = [{ id: 'life', label: 'Life cover' }, { id: 'health', label: 'Health cover' }, { id: 'car', label: 'Car cover' }] as const
+  const [tab, setTab] = useState<'life' | 'health' | 'car' | 'years'>('life')
+  const TABS = [{ id: 'life', label: 'Life cover' }, { id: 'health', label: 'Health cover' }, { id: 'car', label: 'Car cover' }, { id: 'years', label: 'Over the years' }] as const
   return (
     <div className="card" style={{ padding: 20, marginTop: 8 }}>
       <h2 style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: 16, marginBottom: 4 }}>Estimate tools</h2>
@@ -208,7 +325,7 @@ export function Estimators() {
           </button>
         ))}
       </div>
-      {tab === 'life' ? <LifeTool /> : tab === 'health' ? <HealthTool /> : <CarTool />}
+      {tab === 'life' ? <LifeTool /> : tab === 'health' ? <HealthTool /> : tab === 'car' ? <CarTool /> : <YearsTool />}
     </div>
   )
 }
