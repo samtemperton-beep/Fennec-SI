@@ -307,6 +307,12 @@ export const api = {
   getSavingsTips: () =>
     apiFetch('/api/finance/savings-tips', { method: 'POST' }),
 
+  // Finance → Big buys and Competitions: web searches only the server can run.
+  checkDealPrices: (watchId: string) =>
+    apiFetch(`/api/deals/${encodeURIComponent(watchId)}/check`, { method: 'POST', body: JSON.stringify({}) }),
+  searchCompetitions: (): Promise<{ found: number }> =>
+    apiFetch('/api/deals/competitions/search', { method: 'POST', body: JSON.stringify({}) }),
+
   adminGetStats: () =>
     apiFetch('/api/admin/stats'),
 

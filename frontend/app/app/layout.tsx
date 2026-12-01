@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconTag, IconGift } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -75,6 +75,13 @@ const SECTIONS = {
           { href: '/app/finance/kiwisaver',    label: 'KiwiSaver',    icon: IconPigMoney },
           { href: '/app/finance/homeloan',     label: 'Property',     icon: IconHome, also: ['/app/finance/rental'] },
           { href: '/app/finance/insurance',    label: 'Insurance',    icon: IconShieldCheck },
+        ],
+      },
+      {
+        label: 'Shopping',
+        items: [
+          { href: '/app/finance/deals',        label: 'Big buys',     icon: IconTag },
+          { href: '/app/finance/competitions', label: 'Competitions', icon: IconGift },
         ],
       },
     ],
@@ -150,6 +157,8 @@ function getActiveHref(items: NavItem[], pathname: string): string | null {
 const LOCKED_PAGES: { prefix: string; feature: PlanFeature; title: string; blurb: string }[] = [
   { prefix: '/app/finance/business', feature: 'business', title: 'The Business section', blurb: 'Track business income and spending, send invoices and keep on top of GST and tax, alongside your household money.' },
   { prefix: '/app/top10', feature: 'top10', title: "Today's Picks", blurb: 'A fresh top 10 of stocks with momentum, refreshed through the day.' },
+  { prefix: '/app/finance/deals', feature: 'deals', title: 'Big buys', blurb: 'Saving for something big, like a spa or a car? Fennec checks NZ prices every week, tracks the lowest, and tells you when a sale is worth waiting for.' },
+  { prefix: '/app/finance/competitions', feature: 'competitions', title: 'Competitions', blurb: 'Tell Fennec what you like and it finds NZ competitions worth entering each week, and reminds you before the ones you save close.' },
   { prefix: '/app/opportunities', feature: 'opportunities', title: 'Discover', blurb: 'Under-the-radar companies matched to your risk level and interests.' },
 ]
 

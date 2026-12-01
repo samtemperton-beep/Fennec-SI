@@ -33,6 +33,7 @@ export interface NotifyPrefs {
   reward_alerts: boolean; pledge_alerts: boolean; buddy_alerts: boolean
   rental_alerts: boolean
   insurance_alerts: boolean
+  deal_alerts: boolean; competition_alerts: boolean
   muted_tickers: string[]
   email_mode: EmailMode; weekly_summary: boolean
   digest_sent_on?: string | null; weekly_sent_on?: string | null
@@ -47,6 +48,7 @@ export const DEFAULT_PREFS: NotifyPrefs = {
   reward_alerts: true, pledge_alerts: true, buddy_alerts: true,
   rental_alerts: true,
   insurance_alerts: true,
+  deal_alerts: true, competition_alerts: true,
   muted_tickers: [],
   email_mode: 'off', weekly_summary: false,
 };

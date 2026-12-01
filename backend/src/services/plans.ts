@@ -9,7 +9,8 @@ export type Tier = 'free' | 'premium';
 
 export type PlanFeature =
   | 'helper' | 'analyze' | 'summary' | 'news' | 'top10' | 'opportunities'
-  | 'ipo' | 'deep_dive' | 'draft_post' | 'inbox' | 'business' | 'verified' | 'partner';
+  | 'ipo' | 'deep_dive' | 'draft_post' | 'inbox' | 'business' | 'verified' | 'partner'
+  | 'deals' | 'competitions';
 
 export type PlanLimit = 'daily_ai_calls' | 'holdings' | 'discover_results';
 
@@ -30,6 +31,9 @@ export const PLAN_FEATURES: Record<PlanFeature, { label: string; desc: string; d
   business:      { label: 'Business section',     desc: 'Invoices, business transactions and tax',    defaults: { free: false, premium: true } },
   verified:      { label: 'Verified portfolio',   desc: 'Verified badge and leaderboard ranking',     defaults: { free: false, premium: true } },
   partner:       { label: 'Partner sharing',      desc: 'Link with a partner to share accounts, bills and goals', defaults: { free: true, premium: true } },
+  // Both search the web each week, which costs more than an ordinary AI answer.
+  deals:         { label: 'Big buys',             desc: 'Weekly NZ price checks and when to buy, for things being saved for', defaults: { free: false, premium: true } },
+  competitions:  { label: 'Competitions',         desc: 'Weekly search for NZ competitions that match your likes',  defaults: { free: false, premium: true } },
 };
 
 export const PLAN_LIMITS: Record<PlanLimit, { label: string; desc: string; defaults: Record<Tier, number> }> = {

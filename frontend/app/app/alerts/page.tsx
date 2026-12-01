@@ -15,6 +15,7 @@ import {
   IconArrowDown, IconArrowUp, IconEye, IconMail,
   IconReceipt, IconChartPie, IconTarget, IconFileInvoice, IconPlugConnectedX, IconMessageCircle, IconCalendarEvent,
   IconWallet, IconBuildingStore, IconUsers, IconChartLine, IconMedal, IconHandStop, IconHeartHandshake, IconBuildingCommunity, IconShieldCheck, IconBellOff,
+  IconTag, IconGift,
 } from '@tabler/icons-react'
 import { toast } from 'sonner'
 
@@ -42,6 +43,8 @@ interface Prefs {
   buddy_alerts: boolean
   rental_alerts: boolean
   insurance_alerts: boolean
+  deal_alerts: boolean
+  competition_alerts: boolean
   muted_tickers: string[]
   email_mode: EmailMode
   weekly_summary: boolean
@@ -73,6 +76,10 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   buddy_invite:      { icon: IconHeartHandshake,  color: '#a855f7', group: 'money' },
   rent_late:         { icon: IconBuildingCommunity, color: '#f59e0b', group: 'money' },
   policy_renewal:    { icon: IconShieldCheck,     color: '#5b7cf0', group: 'money' },
+  deal_price:        { icon: IconTag,             color: '#22c55e', group: 'money' },
+  deal_sale:         { icon: IconTag,             color: '#f59e0b', group: 'money' },
+  competition_found: { icon: IconGift,            color: '#a855f7', group: 'money' },
+  competition_closing: { icon: IconGift,          color: '#f59e0b', group: 'money' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
 const MUTABLE = new Set(['stop_loss', 'take_profit', 'watchlist_signal', 'earnings_reminder'])
@@ -167,7 +174,7 @@ export default function NotificationsPage() {
     stop_loss_pct: 10, take_profit_pct: 20,
     portfolio_sell_alerts: true, watchlist_buy_alerts: true, watchlist_sell_alerts: true, price_alerts: true, earnings_alerts: true,
     bill_alerts: true, budget_alerts: true, goal_alerts: true, invoice_alerts: true, sync_alerts: true, community_alerts: true,
-    reward_alerts: true, pledge_alerts: true, buddy_alerts: true, rental_alerts: true, insurance_alerts: true,
+    reward_alerts: true, pledge_alerts: true, buddy_alerts: true, rental_alerts: true, insurance_alerts: true, deal_alerts: true, competition_alerts: true,
     muted_tickers: [], email_mode: 'off', weekly_summary: false,
   })
   // Shares held or watched, for Quiet shares.
@@ -543,6 +550,8 @@ export default function NotificationsPage() {
             <Row k="buddy_alerts" label="Your buddies" desc="When someone you're an accountability buddy for slips, goes over budget or misses a goal" />
             <Row k="rental_alerts" label="Rent" desc="When rent for a property on Finance → Rental hasn’t arrived a few days after it was due" />
             <Row k="insurance_alerts" label="Insurance renewals" desc="Four weeks before a policy on Finance → Insurance renews, so you can compare quotes" />
+            <Row k="deal_alerts" label="Big buys" desc="When something on Finance → Big buys hits your price or a new low, and a few days before a sale worth waiting for" />
+            <Row k="competition_alerts" label="Competitions" desc="When Fennec finds new competitions for you, and two days before a saved one closes" />
           </Section>
 
           <Section icon={IconBuildingStore} color="#f59e0b" title="Business">
