@@ -21,6 +21,14 @@ const num = (x: any) => {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
 };
 const str = (x: any, max: number) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, max) : null);
+/** Like str, but a long text is cut at the end of a sentence rather than mid-word. */
+const sentences = (x: any, max: number) => {
+  const s = str(x, 4000);
+  if (!s || s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('.\n'));
+  return end > max / 3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`;
+};
 const date = (x: any) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x)) ? String(x) : null);
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; } };
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
@@ -109,7 +117,7 @@ Search New Zealand retailers, dealers and marketplaces (for example PriceSpy NZ,
 Reply with JSON only, no other text:
 {"offers": [{"retailer": store or dealer name, "title": the listing's product name, "price": NZD number including GST, "was_price": number or null, "condition": "new" or "used", "url": the listing's link exactly as found, "note": short detail worth knowing (e.g. "on sale until 8 Dec", "2019, 80,000 km", "includes delivery") or null}],
  "typical_price": the usual NZ price for this item, number or null,
- "timing": {"verdict": "buy_now", "wait" or "either", "summary": two plain sentences on when to buy and why, "best_months": [month names], "upcoming_sales": [{"name": sale or event, "date": YYYY-MM-DD start date or null}]}}
+ "timing": {"verdict": "buy_now", "wait" or "either", "summary": two or three plain sentences (under 80 words) on when to buy and why, "best_months": [month names], "upcoming_sales": [{"name": sale or event, "date": YYYY-MM-DD start date or null}]}}
 
 Up to 8 offers, cheapest first. Only include prices you actually saw in the search results, never estimates; leave out anything without a price. Leave out listings outside New Zealand.`;
 
@@ -120,7 +128,7 @@ Up to 8 offers, cheapest first. Only include prices you actually saw in the sear
     retailer: str(o?.retailer, 80),
     title: str(o?.title, 160),
     price: num(o?.price),
-    was_price: num(o?.was_price),
+    was_price: num(o?.was_price) || null,
     condition: o?.condition === 'new' || o?.condition === 'used' ? o.condition : null,
     url: safeUrl(o?.url, hosts),
     note: str(o?.note, 200),
@@ -130,7 +138,7 @@ Up to 8 offers, cheapest first. Only include prices you actually saw in the sear
   const t = r?.timing;
   const timing: Timing | null = t && typeof t === 'object' ? {
     verdict: ['buy_now', 'wait', 'either'].includes(t.verdict) ? t.verdict : 'either',
-    summary: str(t.summary, 500) ?? '',
+    summary: sentences(t.summary, 700) ?? '',
     best_months: (Array.isArray(t.best_months) ? t.best_months : []).map((m: any) => str(m, 20)).filter(Boolean).slice(0, 12),
     upcoming_sales: (Array.isArray(t.upcoming_sales) ? t.upcoming_sales : [])
       .map((s: any) => ({ name: str(s?.name, 60), date: date(s?.date) }))

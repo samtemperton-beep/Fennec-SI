@@ -272,7 +272,7 @@ function WatchCard({ w, rows, goal, checking, onCheck, onEdit, onRemove, onStatu
             {latest.map(o => (
               <div key={o.id} style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '7px 0', borderTop: '1px solid var(--border)', flexWrap: 'wrap' }}>
                 <span style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: 13, minWidth: 80 }}>{money(o.price)}</span>
-                {o.was_price && o.was_price > o.price && <span style={{ fontSize: 11, color: 'var(--text3)', textDecoration: 'line-through' }}>{money(o.was_price)}</span>}
+                {o.was_price != null && Number(o.was_price) > Number(o.price) && <span style={{ fontSize: 11, color: 'var(--text3)', textDecoration: 'line-through' }}>{money(o.was_price)}</span>}
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{o.retailer}</span>
                 <span style={{ fontSize: 12, color: 'var(--text2)', flex: 1, minWidth: 160 }}>
                   {[o.title, o.condition === 'used' ? 'second-hand' : null, o.note].filter(Boolean).join(' · ')}
