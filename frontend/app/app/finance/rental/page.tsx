@@ -184,19 +184,87 @@ export default function RentalPage() {
     toast.success('Interest saved')
   }
 
-  function exportCsv(yearEnd: number) {
-    if (!property) return
+  // Every transaction in the tax year with its IR3R group, for the CSV and the PDF.
+  function yearRows(yearEnd: number) {
     const { from, to } = taxYearRange(yearEnd)
     const replacedRows = propTxs.filter(t => merged.replaced.has(t.id))
     const rows = [...figTxs, ...replacedRows].filter(t => t.date >= from && t.date <= to).sort((a, b) => a.date.localeCompare(b.date))
-    const q = (s: string) => `"${s.replace(/"/g, '""')}"`
-    const lines = [['Date', 'Description', 'Amount', 'Category', 'IR3R group'].join(',')]
-    for (const t of rows) {
+    return rows.map(t => {
       const c = t.category_id ? catMap.get(t.category_id) : undefined
       const { role, line } = roleOf(c)
       const group = merged.replaced.has(t.id) ? 'Ignored (paid out by the property manager; their statement lines are used, or the fee estimate)' : !c ? 'Uncategorised' : role === 'rent' || role === 'other_income' ? 'Rental income' : role === 'mortgage' ? 'Not deductible (principal and interest; use the interest figure)' : role === 'capital' ? 'Not deductible (capital)' : role === 'transfer' ? (c.name === 'Personal (not rental)' ? 'Ignored (personal, not rental)' : 'Ignored (transfer)') : role === 'passthrough' ? 'Tenant utilities (paid and paid back; only the difference is in Other expenses or income)' : line ?? 'Other expenses'
-      lines.push([t.date, q((t.description ?? '') + (t.synthetic === 'estimate' ? ' [estimate]' : '')), t.amount.toFixed(2), q(c?.name ?? ''), q(group)].join(','))
-    }
+      return { date: t.date, description: (t.description ?? '') + (t.synthetic === 'estimate' ? ' [estimate]' : ''), amount: t.amount, category: c?.name ?? '', group }
+    })
+  }
+
+  // A printable report (summary, then transactions by IR3R group) in a hidden
+  // frame; the browser's print dialog saves it as a PDF.
+  function exportPdf(yearEnd: number, summary: TaxSummary) {
+    if (!property) return
+    const esc = (s: string) => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!))
+    const money = (n: number) => nzd.format(n)
+    const rows = yearRows(yearEnd)
+    const order = ['Rental income', ...TAX_LINES.map(String)]
+    const groups = [...new Set(rows.map(r => r.group))].sort((a, b) => {
+      const ia = order.indexOf(a), ib = order.indexOf(b)
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b)
+    })
+    const title = `${property.name} rental summary ${taxYearLabel(yearEnd)}`
+    const sumRows = [
+      `<tr class="b"><td>Rental income</td><td>${money(summary.income)}</td></tr>`,
+      ...summary.lines.map(l => `<tr><td>${esc(l.label)}</td><td>${money(l.amount)}</td></tr>`),
+      `<tr class="b"><td>Total expenses</td><td>${money(summary.expenses)}</td></tr>`,
+      `<tr class="b"><td>${summary.net >= 0 ? 'Net rental income' : 'Rental loss'}</td><td>${money(Math.abs(summary.net))}</td></tr>`,
+      summary.shareLine ? `<tr><td>${esc(summary.shareLine.label)}</td><td>${esc(summary.shareLine.value)}</td></tr>` : '',
+    ].join('')
+    const detail = groups.map(g => {
+      const rs = rows.filter(r => r.group === g)
+      const total = rs.reduce((s, r) => s + r.amount, 0)
+      return `<h3>${esc(g)} <span>${rs.length} item${rs.length === 1 ? '' : 's'} · ${money(total)}</span></h3>
+        <table class="tx"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead><tbody>
+        ${rs.map(r => `<tr><td>${esc(fmtDate(r.date))}</td><td>${esc(r.description)}</td><td>${esc(r.category)}</td><td>${money(r.amount)}</td></tr>`).join('')}
+        </tbody></table>`
+    }).join('')
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+      @page { size: A4; margin: 16mm 14mm; }
+      body { font: 11px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; }
+      h1 { font-size: 18px; margin: 0 0 2px; } h2 { font-size: 13px; margin: 18px 0 6px; }
+      h3 { font-size: 11.5px; margin: 14px 0 4px; break-after: avoid; } h3 span { font-weight: 400; color: #555; }
+      p { margin: 0 0 6px; color: #444; }
+      table { width: 100%; border-collapse: collapse; } td, th { padding: 3px 4px; border-bottom: 1px solid #ddd; text-align: left; vertical-align: top; }
+      td:last-child, th:last-child { text-align: right; white-space: nowrap; }
+      table.sum { max-width: 420px; } tr.b td { font-weight: 700; }
+      table.tx th { font-size: 10px; color: #555; } table.tx td:first-child { white-space: nowrap; }
+      tr { break-inside: avoid; }
+    </style></head><body>
+      <h1>${esc(property.name)}: rental summary</h1>
+      <p>Tax year ${esc(taxYearLabel(yearEnd))} (1 April ${yearEnd - 1} to 31 March ${yearEnd}), grouped like the IR3R rental schedule. Prepared ${esc(fmtDate(todayNZ()))} with Fennec.</p>
+      <h2>Summary</h2><table class="sum"><tbody>${sumRows}</tbody></table>
+      ${summary.notes.map(n => `<p>${esc(n)}</p>`).join('')}
+      <h2>Transactions by IR3R line</h2>
+      <p>Bank transactions on the property's accounts, with property manager statement lines in place of the net amounts they paid out.</p>
+      ${detail || '<p>No transactions in this year.</p>'}
+      <p style="margin-top:14px">General information to help with the IR3, not tax advice.</p>
+    </body></html>`
+    const frame = document.createElement('iframe')
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    document.body.appendChild(frame)
+    const doc = frame.contentWindow!.document
+    doc.open(); doc.write(html); doc.close()
+    // The saved PDF is named after the page title in most browsers.
+    const prevTitle = document.title
+    document.title = title
+    setTimeout(() => {
+      frame.contentWindow!.focus(); frame.contentWindow!.print()
+      setTimeout(() => { document.title = prevTitle; frame.remove() }, 1000)
+    }, 250)
+  }
+
+  function exportCsv(yearEnd: number) {
+    if (!property) return
+    const q = (s: string) => `"${s.replace(/"/g, '""')}"`
+    const lines = [['Date', 'Description', 'Amount', 'Category', 'IR3R group'].join(',')]
+    for (const r of yearRows(yearEnd)) lines.push([r.date, q(r.description), r.amount.toFixed(2), q(r.category), q(r.group)].join(','))
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -372,7 +440,7 @@ export default function RentalPage() {
 
               {/* Tax year */}
               <TaxCard property={effective!} loanTxs={property.loan_account_id ? loanTxs[property.loan_account_id] ?? [] : []} txs={figTxs} catMap={catMap} years={years} year={taxYear} setYear={setTaxYear}
-                interestDraft={interestDraft} setInterestDraft={setInterestDraft} saveInterest={saveInterest} exportCsv={exportCsv} />
+                interestDraft={interestDraft} setInterestDraft={setInterestDraft} saveInterest={saveInterest} exportCsv={exportCsv} exportPdf={exportPdf} />
 
               {/* Transactions */}
               <div className="card" style={{ padding: 20, marginBottom: 20 }}>
@@ -432,9 +500,17 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
   )
 }
 
-function TaxCard({ property: p, loanTxs, txs, catMap, years, year, setYear, interestDraft, setInterestDraft, saveInterest, exportCsv }: {
+interface TaxSummary {
+  income: number; expenses: number; net: number
+  lines: { label: string; amount: number }[]
+  shareLine: { label: string; value: string } | null
+  notes: string[]
+}
+
+function TaxCard({ property: p, loanTxs, txs, catMap, years, year, setYear, interestDraft, setInterestDraft, saveInterest, exportCsv, exportPdf }: {
   property: RentalProperty; loanTxs: LoanTx[]; txs: RentalTx[]; catMap: Map<string, RentalCategory>; years: number[]; year: number; setYear: (y: number) => void
   interestDraft: string; setInterestDraft: (s: string) => void; saveInterest: (y: number) => void; exportCsv: (y: number) => void
+  exportPdf: (y: number, s: TaxSummary) => void
 }) {
   const { from, to } = taxYearRange(year)
   const inYear = txs.filter(t => t.date >= from && t.date <= to)
@@ -450,7 +526,19 @@ function TaxCard({ property: p, loanTxs, txs, catMap, years, year, setYear, inte
   const expenses = lines.reduce((s, l) => s + l.amount, 0)
   const net = income - expenses
   const inProgress = year === taxYearOf(todayNZ())
-  const ROW: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 13 }
+  const interestNote = (l: string) => l !== 'Interest' ? '' : ` (${interest.source === 'entered' ? 'from your bank' : interest.source === 'loan' ? 'from your loan account' : interest.source === 'transactions' ? 'from transactions' : interest.source === 'estimate' ? 'estimate' : 'not entered'}${deductPct !== null && deductPct < 100 ? `, ${deductPct}% deductible` : ''}${deductPct === null ? ', mixed rules this year' : ''})`
+  const pdf = () => exportPdf(year, {
+    income, expenses, net,
+    lines: lines.map(l => ({ label: l.line + interestNote(l.line), amount: l.amount })),
+    shareLine: share < 1 ? { label: `Your ${p.ownership_pct}% share`, value: `${net < 0 ? '−' : ''}${nzd.format(Math.abs(net * share))}` } : null,
+    notes: [
+      inProgress ? 'This tax year is still going; figures are to date.' : '',
+      t.uncategorisedCount > 0 ? `${t.uncategorisedCount} uncategorised transaction${t.uncategorisedCount === 1 ? ' is' : 's are'} not counted in the summary (listed under Uncategorised below).` : '',
+      `Not included: mortgage repayments (${nzd.format(t.mortgage)}, principal plus interest) and improvements (${nzd.format(t.capital)}, capital rather than an expense).`,
+      `Interest: ${deductPct === null ? 'the deductibility rules changed during this year.' : deductPct === 100 ? 'fully deductible this year.' : `${deductPct}% deductible this year for loans from before 27 March 2021.`}${interest.source === 'estimate' ? ' The interest figure is an estimate; the bank\'s annual interest statement has the exact amount.' : ''}`,
+    ].filter(Boolean),
+  })
+  const ROW: React.CSSProperties ={ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 13 }
 
   return (
     <div className="card" style={{ padding: 20, marginBottom: 20 }}>
@@ -464,6 +552,10 @@ function TaxCard({ property: p, loanTxs, txs, catMap, years, year, setYear, inte
           <button type="button" onClick={() => exportCsv(year)}
             style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
             <IconDownload size={14} /> CSV
+          </button>
+          <button type="button" onClick={pdf} title="Opens the print dialog: choose Save as PDF"
+            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <IconDownload size={14} /> PDF
           </button>
         </div>
       </div>
