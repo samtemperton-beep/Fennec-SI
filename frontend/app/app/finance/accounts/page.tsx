@@ -9,6 +9,7 @@ import { api, type PartnerStatus } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { IconRefresh, IconBuildingBank, IconChevronRight, IconChevronDown, IconHeartHandshake } from '@tabler/icons-react'
 import { toast } from 'sonner'
+import { StatementExport } from '@/components/accounts/StatementExport'
 
 const supabase = createClient()
 
@@ -206,6 +207,8 @@ export default function AccountsPage() {
           </div>
         </div>
       )}
+
+      {accounts.length > 0 && <div style={{ marginTop: 24 }}><StatementExport accounts={accounts} /></div>}
 
       {/* What a partner has shared. Read-only, and not part of your totals. */}
       {linked && (
