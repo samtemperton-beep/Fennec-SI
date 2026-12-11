@@ -5,6 +5,7 @@ import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
 import { scanCompMail, publicUrl } from './compMail';
+import { localDealsTick } from './localDeals';
 
 // Saving what Big buys and Competitions find (deals_migration.sql), the
 // notifications that follow, and the weekly background searches.
@@ -280,7 +281,7 @@ async function againReminders(userId: string) {
     || (c.entry_frequency === 'daily' ? c.last_entered_on < today : c.last_entered_on <= addDays(today, -7))));
   if (!due.length) return 0;
   return (await notify(userId, {
-    type: 'competition_again', key: `comp-again:${today}`, link: '/app/finance/competitions',
+    type: 'competition_again', key: `comp-again:${today}`, link: '/app/deals/competitions',
     title: due.length === 1 ? `Enter ${due[0].title} again today` : `${due.length} competitions to enter again today`,
     body: due.length === 1 ? 'You can enter this one again. It takes a minute with Fennec fill.' : `${due.slice(0, 3).map(c => c.title).join(', ')}${due.length > 3 ? ' and more' : ''}.`,
   })) ? 1 : 0;
@@ -297,7 +298,7 @@ async function birthdayReminders(userId: string) {
   const { data: free } = await supabase.from('competition_freebies').select('title, status').eq('user_id', userId).eq('kind', 'birthday').in('status', ['joined', 'saved']);
   const joined = (free ?? []).filter(f => f.status === 'joined').map(f => f.title);
   return (await notify(userId, {
-    type: 'competition_birthday', key: `bday:${bday.slice(0, 4)}`, link: '/app/finance/competitions',
+    type: 'competition_birthday', key: `bday:${bday.slice(0, 4)}`, link: '/app/deals/competitions',
     title: bday === today ? 'Happy birthday! Your birthday rewards are waiting' : 'Your birthday is coming up',
     body: joined.length ? `Claim your birthday rewards: ${joined.slice(0, 5).join(', ')}${joined.length > 5 ? ' and more' : ''}.` : 'See the birthday rewards worth claiming on Competitions → Freebies.',
   })) ? 1 : 0;
@@ -310,7 +311,7 @@ async function closingReminders(userId: string) {
   let made = 0;
   for (const c of data ?? []) {
     if (await notify(userId, {
-      type: 'competition_closing', key: `comp-close:${c.id}`, link: '/app/finance/competitions',
+      type: 'competition_closing', key: `comp-close:${c.id}`, link: '/app/deals/competitions',
       title: `${c.title} closes ${c.closes_on === today ? 'today' : niceDate(c.closes_on)}`,
       body: "You saved this one. Enter before it closes, or skip it on Competitions.",
     })) made++;
@@ -345,7 +346,7 @@ async function drawReminders(userId: string) {
         ? "If you haven't heard you've won, unsubscribe from the promoter's emails on Competitions."
         : "You shared your phone number. If they send marketing texts, reply STOP (they must stop within 5 working days).";
     if (await notify(userId, {
-      type: 'competition_drawn', key: `comp-drawn:${c.id}`, link: '/app/finance/competitions',
+      type: 'competition_drawn', key: `comp-drawn:${c.id}`, link: '/app/deals/competitions',
       title: `${c.title} has been drawn`, body,
     })) made++;
   }
@@ -397,7 +398,7 @@ export async function dealsTick() {
         const prefs = await prefsFor(p.user_id);
         if (r.found && prefs.competition_alerts) {
           await notify(p.user_id, {
-            type: 'competition_found', key: `comps:${p.user_id}:${nzNow().date}`, link: '/app/finance/competitions',
+            type: 'competition_found', key: `comps:${p.user_id}:${nzNow().date}`, link: '/app/deals/competitions',
             title: `${r.found} new competition${r.found === 1 ? '' : 's'} for you`,
             body: 'Fennec found competitions that match what you like. Have a look and save the ones worth entering.',
           });
@@ -457,6 +458,7 @@ export async function dealsTick() {
       if (!can.comps(id) || !(await prefsFor(id)).competition_alerts) continue;
       notes += await birthdayReminders(id).catch(() => 0);
     }
+    await localDealsTick();
     if (checked || searched || notes) console.log(`[deals] ${checked} price check(s), ${searched} competition search(es), ${notes} reminder(s)`);
   } catch (e: any) {
     console.error('[deals] run failed:', e?.message ?? e);

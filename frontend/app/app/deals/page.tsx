@@ -1,0 +1,210 @@
+'use client'
+export const dynamic = 'force-dynamic'
+
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { toast } from 'sonner'
+import { IconShoppingCart, IconGasStation, IconShirt, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight } from '@tabler/icons-react'
+import { createClient } from '@/lib/supabase'
+import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
+import { useDealSpend } from '@/components/deals/useDealSpend'
+import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving, type SavingKind } from '@/components/deals/shared'
+import { suggestions } from '@/lib/loyalty'
+import type { SpendKind } from '@/lib/dealSpend'
+
+// Deals → Overview: savings found (logged, or estimated from deals used), what
+// you spend on groceries, fuel and clothing and where (from your own
+// transactions), what the latest searches found, and ways to save worked out
+// from your spending. Every saving and suggestion is an estimate and says so.
+
+const supabase = createClient()
+interface Saving { id: string; kind: SavingKind; amount: number; note: string | null; saved_on: string; estimated: boolean }
+const KIND_LABEL: Record<SavingKind, string> = { grocery: 'Groceries', fuel: 'Fuel', clothing: 'Clothing', loyalty: 'Loyalty', competition: 'Competitions', other: 'Other' }
+const SECTIONS: { kind: SpendKind; label: string; href: string; icon: typeof IconShoppingCart }[] = [
+  { kind: 'grocery', label: 'Groceries', href: '/app/deals/groceries', icon: IconShoppingCart },
+  { kind: 'fuel', label: 'Fuel', href: '/app/deals/fuel', icon: IconGasStation },
+  { kind: 'clothing', label: 'Clothing', href: '/app/deals/clothing', icon: IconShirt },
+]
+
+export default function DealsOverview() {
+  const spend = useDealSpend(180)
+  const [savings, setSavings] = useState<Saving[] | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [found, setFound] = useState<Record<SpendKind, { count: number; cheapest: number | null }>>({ grocery: { count: 0, cheapest: null }, fuel: { count: 0, cheapest: null }, clothing: { count: 0, cheapest: null } })
+  const [fuelAvg, setFuelAvg] = useState<number | null>(null)
+  const [nextSale, setNextSale] = useState<{ name: string; date: string | null } | null>(null)
+  const [joined, setJoined] = useState<string[]>([])
+  const [won, setWon] = useState(0)
+  const [logOpen, setLogOpen] = useState(false)
+  const [entry, setEntry] = useState({ kind: 'grocery' as SavingKind, amount: '', note: '', exact: true })
+
+  async function load() {
+    const year = todayNZ().slice(0, 4)
+    const [s, d, p, l, w] = await Promise.all([
+      supabase.from('savings_log').select('*').gte('saved_on', `${year}-01-01`).order('saved_on', { ascending: false }).limit(500),
+      supabase.from('local_deals').select('kind, price, item, status, valid_until').in('status', ['new', 'saved']),
+      supabase.from('local_deal_prefs').select('fuel_summary, clothing_upcoming').maybeSingle(),
+      supabase.from('loyalty_cards').select('program'),
+      supabase.from('competitions').select('won_value, won_on').eq('status', 'won').gte('won_on', `${year}-01-01`),
+    ])
+    if (s.error && /savings_log/.test(s.error.message)) { setMissing(true); setSavings([]); return }
+    setSavings((s.data ?? []) as Saving[])
+    const today = todayNZ()
+    const f = { grocery: { count: 0, cheapest: null as number | null }, fuel: { count: 0, cheapest: null as number | null }, clothing: { count: 0, cheapest: null as number | null } }
+    for (const x of (d.data ?? []) as any[]) {
+      if (x.valid_until && x.valid_until < today) continue
+      if (x.kind === 'grocery' && !x.item) continue
+      f[x.kind as SpendKind].count++
+      if (x.kind === 'fuel' && x.price !== null) f.fuel.cheapest = Math.min(f.fuel.cheapest ?? 99, Number(x.price))
+    }
+    setFound(f)
+    setFuelAvg((p.data as any)?.fuel_summary?.area_average ?? null)
+    setNextSale(((p.data as any)?.clothing_upcoming ?? [])[0] ?? null)
+    setJoined(((l.data ?? []) as any[]).map(x => x.program))
+    setWon(((w.data ?? []) as any[]).reduce((t, x) => t + Number(x.won_value ?? 0), 0))
+  }
+  useEffect(() => { load() }, [])
+
+  async function addSaving() {
+    if (await logSaving(entry.kind, Number(entry.amount), entry.note.trim() || null, !entry.exact)) {
+      setEntry({ kind: entry.kind, amount: '', note: '', exact: true }); setLogOpen(false); load()
+    }
+  }
+
+  const total = (savings ?? []).reduce((t, s) => t + Number(s.amount), 0)
+  const byKind = (savings ?? []).reduce<Record<string, number>>((m, s) => ({ ...m, [s.kind]: (m[s.kind] ?? 0) + Number(s.amount) }), {})
+  const anyEstimated = (savings ?? []).some(s => s.estimated)
+
+  // Ways to save, from the last six months of spending. All estimates.
+  const ideas: { title: string; body: string; href: string; yearly: number | null }[] = []
+  if (spend) {
+    const g = spend.byKind.grocery
+    const dearer = g.stores.filter(s => s.store === 'Woolworths' || s.store === 'New World').reduce((t, s) => t + s.total, 0)
+    const dearerMonthly = dearer / spend.days * 30.44
+    if (dearerMonthly > 100) {
+      const yearly = dearerMonthly * 12 * 0.05
+      ideas.push({ title: `Try Pak'nSave for your big shops: about ${nzd(yearly)} a year`, href: '/app/deals/groceries', yearly,
+        body: `You spend about ${nzd(dearerMonthly)} a month at Woolworths and New World. Independent comparisons put Pak'nSave about 5–6% cheaper on the same items. Member prices and specials can close the gap, so compare your own list on Groceries.` })
+    }
+    const f = spend.byKind.fuel
+    if (f.perMonth > 0 && fuelAvg && found.fuel.cheapest && fuelAvg - found.fuel.cheapest > 0.03) {
+      const litres = f.perMonth / fuelAvg
+      const yearly = litres * (fuelAvg - found.fuel.cheapest) * 12
+      ideas.push({ title: `Fill up at the cheapest station near you: about ${nzd(yearly)} a year`, href: '/app/deals/fuel', yearly,
+        body: `About ${Math.round(litres)} L a month at ${Math.round((fuelAvg - found.fuel.cheapest) * 100)}c/L under the typical local price. Worth it when it's on your way.` })
+    }
+    const byStore = new Map<string, number>()
+    for (const k of ['grocery', 'fuel', 'clothing'] as SpendKind[]) for (const s of spend.byKind[k].stores) byStore.set(s.store, (byStore.get(s.store) ?? 0) + s.total)
+    for (const p of suggestions(byStore, joined).slice(0, 3)) {
+      ideas.push({ title: `Join ${p.name}`, href: '/app/deals/loyalty', yearly: null, body: `You've spent ${nzd(p.spend)} at ${p.stores.filter(s => byStore.has(s)).join(' and ')} in six months. ${p.what}` })
+    }
+    if (nextSale && spend.byKind.clothing.perMonth > 30) {
+      ideas.push({ title: `Hold clothing buys for ${nextSale.name}${nextSale.date ? ` (${niceDate(nextSale.date)})` : ''}`, href: '/app/deals/clothing', yearly: null,
+        body: `You spend about ${nzd(spend.byKind.clothing.perMonth)} a month on clothing. Buying what isn't urgent in the big sales usually saves 20–40%.` })
+    }
+  }
+
+  return (
+    <div style={{ padding: 28, maxWidth: 1000 }}>
+      <h1 style={{ fontFamily: 'Syne, sans-serif', fontWeight: 800, fontSize: 24 }}>Deals</h1>
+      <p style={{ color: 'var(--text2)', fontSize: 13, marginTop: 4, marginBottom: 20, maxWidth: 640 }}>
+        Find and track savings: local grocery specials, fuel prices and clothing sales, your loyalty programmes, and competitions and freebies. Worked out from what you actually spend.
+      </p>
+
+      {missing && (
+        <div className="card" style={{ padding: 20, marginBottom: 20 }}><p style={H2}>One database update needed</p><p style={{ ...SUB, marginTop: 6 }}>Run deals_local_migration.sql in the Supabase SQL Editor, then reload.</p></div>
+      )}
+
+      {/* Savings found */}
+      <div className="card" style={{ padding: 20, marginBottom: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <p style={{ ...LABEL, display: 'flex', alignItems: 'center', gap: 5 }}><IconPigMoney size={13} /> Saved this year</p>
+            <p style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: 30, color: 'var(--green)' }}>{savings === null ? '…' : nzd(total)}</p>
+            <p style={{ ...SUB, fontSize: 11 }}>
+              {Object.entries(byKind).map(([k, v]) => `${KIND_LABEL[k as SavingKind]} ${nzd(v)}`).join(' · ') || 'Nothing logged yet. Press “Used it” on a deal, or log a saving.'}
+              {anyEstimated ? ' · includes estimates' : ''}
+            </p>
+            {won > 0 && <p style={{ ...SUB, fontSize: 11 }}><IconGift size={11} style={{ verticalAlign: -1 }} /> Plus {nzd(won)} in competition prizes.</p>}
+          </div>
+          {!logOpen && <button onClick={() => setLogOpen(true)} style={BTN} disabled={missing}>Log a saving</button>}
+        </div>
+        {logOpen && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
+            <select value={entry.kind} onChange={e => setEntry(x => ({ ...x, kind: e.target.value as SavingKind }))} style={{ ...inp, width: 'auto' }}>
+              {(Object.keys(KIND_LABEL) as SavingKind[]).map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+            </select>
+            <input type="number" min="0" step="0.01" value={entry.amount} onChange={e => setEntry(x => ({ ...x, amount: e.target.value }))} placeholder="$ saved" style={{ ...inp, width: 110 }} />
+            <input value={entry.note} onChange={e => setEntry(x => ({ ...x, note: e.target.value }))} maxLength={200} placeholder="What, e.g. used fuel docket" style={{ ...inp, flex: 1, minWidth: 180 }} />
+            <label style={{ ...SUB, display: 'inline-flex', gap: 5, alignItems: 'center' }}><input type="checkbox" checked={entry.exact} onChange={e => setEntry(x => ({ ...x, exact: e.target.checked }))} /> Exact amount</label>
+            <button onClick={addSaving} style={PRIMARY}>Add</button>
+            <button onClick={() => setLogOpen(false)} style={BTN}>Cancel</button>
+          </div>
+        )}
+        {savings && savings.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            {savings.slice(0, 5).map(s => (
+              <div key={s.id} style={{ display: 'flex', gap: 10, fontSize: 12, padding: '5px 0', borderTop: '1px solid var(--border)' }}>
+                <span style={{ width: 54, color: 'var(--text3)' }}>{niceDate(s.saved_on)}</span>
+                <span style={{ flex: 1 }}>{s.note ?? KIND_LABEL[s.kind]}</span>
+                <span style={{ fontFamily: 'DM Mono, monospace' }}>{s.estimated ? '≈ ' : ''}{nzd(Number(s.amount), true)}</span>
+                <button onClick={async () => { const { error } = await supabase.from('savings_log').delete().eq('id', s.id); if (error) toast.error(error.message); else load() }}
+                  style={{ border: 'none', background: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 11 }} aria-label="Remove">Remove</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Where your money goes */}
+      <p style={{ ...LABEL, marginBottom: 10 }}>What you spend (last 6 months)</p>
+      <div className="grid grid-cols-1 md:grid-cols-3" style={{ gap: 14, marginBottom: 20 }}>
+        {SECTIONS.map(({ kind, label, href, icon: I }) => {
+          const k = spend?.byKind[kind]
+          const f = found[kind]
+          return (
+            <Link key={kind} href={href} className="card" style={{ padding: 16, textDecoration: 'none', color: 'inherit', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <p style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><I size={16} /> {label} <IconChevronRight size={14} style={{ marginLeft: 'auto', color: 'var(--text3)' }} /></p>
+              {!spend ? <LoadingSpinner size={14} /> : (
+                <>
+                  <p style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: 20 }}>{nzd(k!.perMonth)}<span style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 400 }}> / month</span></p>
+                  <p style={{ ...SUB, fontSize: 11 }}>{k!.stores.length ? `Mostly ${k!.stores.slice(0, 2).map(s => s.store).join(' and ')}` : 'No spending found here yet'}</p>
+                </>
+              )}
+              <p style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 600 }}>
+                {kind === 'fuel' && f.cheapest ? `Cheapest near you: $${f.cheapest.toFixed(3)}/L` : f.count ? `${f.count} ${kind === 'grocery' ? 'specials on your items' : kind === 'clothing' ? 'sales on now' : 'prices found'}` : 'Set up and search'}
+              </p>
+            </Link>
+          )
+        })}
+      </div>
+
+      {/* Ways to save */}
+      <div className="card" style={{ padding: 20, marginBottom: 20 }}>
+        <p style={{ ...H2, display: 'flex', alignItems: 'center', gap: 6 }}><IconBulb size={16} /> Ways to save</p>
+        {!spend ? <LoadingSpinner size={16} /> : ideas.length === 0 ? (
+          <p style={{ ...SUB, marginTop: 6 }}>Nothing stands out yet. As Fennec finds fuel prices and learns where you shop, ideas will show here.</p>
+        ) : ideas.map((x, i) => (
+          <Link key={i} href={x.href} style={{ display: 'block', padding: '10px 0', borderTop: i ? '1px solid var(--border)' : 'none', marginTop: i ? 0 : 8, textDecoration: 'none', color: 'inherit' }}>
+            <p style={{ fontWeight: 700, fontSize: 13 }}>{x.title}</p>
+            <p style={SUB}>{x.body}</p>
+          </Link>
+        ))}
+        <p style={{ ...SUB, fontSize: 11, marginTop: 10 }}>
+          Estimates from your own transactions and public price comparisons, not financial advice. Your spending is worked out inside Fennec and isn’t sent anywhere.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2" style={{ gap: 14 }}>
+        <Link href="/app/deals/loyalty" className="card" style={{ padding: 16, textDecoration: 'none', color: 'inherit' }}>
+          <p style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><IconCards size={16} /> Loyalty</p>
+          <p style={SUB}>{joined.length ? `${joined.length} programme${joined.length === 1 ? '' : 's'} in your wallet.` : 'Keep track of your programmes, points and expiry dates.'}</p>
+        </Link>
+        <Link href="/app/deals/competitions" className="card" style={{ padding: 16, textDecoration: 'none', color: 'inherit' }}>
+          <p style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><IconGift size={16} /> Competitions & freebies</p>
+          <p style={SUB}>Competitions worth entering, birthday rewards, samples and free events.</p>
+        </Link>
+      </div>
+    </div>
+  )
+}

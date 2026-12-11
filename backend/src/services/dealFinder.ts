@@ -354,3 +354,83 @@ ${message.slice(0, 6000)}
     next_steps: list(r?.next_steps, 4),
   };
 }
+
+// ── Local deals: groceries, fuel, clothing ──────────────────────────────────
+// Only the area, the stores the person chose and their list are searched for.
+
+export interface LocalDeal {
+  title: string; store: string | null; location: string | null; item: string | null
+  price: number | null; was_price: number | null; unit: string | null; discount: string | null
+  valid_until: string | null; url: string | null; note: string | null
+}
+const price3 = (x: any) => { const n = num(x); return n === null ? null : Math.round(n * 1000) / 1000; };
+function cleanDeal(d: any, hosts: Set<string>): LocalDeal {
+  return {
+    title: str(d?.title, 160)!, store: str(d?.store, 80), location: str(d?.location, 120), item: str(d?.item, 80),
+    price: price3(d?.price), was_price: price3(d?.was_price) || null, unit: str(d?.unit, 30), discount: str(d?.discount, 80),
+    valid_until: date(d?.valid_until), url: safeUrl(d?.url, hosts), note: str(d?.note, 240),
+  };
+}
+const fresh = (d: LocalDeal) => !!d.title && (!d.valid_until || d.valid_until >= today());
+
+export async function findGroceryDeals(p: { area: string; stores: string[]; staples: string[] }) {
+  const prompt = `Today is ${today()}. Someone in ${p.area}, New Zealand shops at: ${p.stores.join(', ')}.
+Find this week's specials (current weekly mailers, online specials, multi-buys and member prices) at those supermarkets, for the stores nearest ${p.area} where prices differ by store.
+Their regular list: ${p.staples.join(', ')}.
+Focus on specials on items from their list; add a few other strong specials on everyday basics if worth knowing. Then estimate which of their stores is cheapest this week for their list.
+
+Reply with JSON only, no other text:
+{"deals": [{"title": product name and size, "store": supermarket, "location": branch or null, "item": which list item it matches or null, "price": NZD number, "was_price": number or null, "unit": e.g. "each", "per kg", "2 for", "valid_until": YYYY-MM-DD or null, "url": the page where you saw it, "note": e.g. "member price", "limit 6" or null}],
+ "compare": [{"store": supermarket, "basket_estimate": NZD number for their list items you found prices for, or null, "items_found": number, "note": one short sentence}],
+ "tip": one plain sentence on the best way to shop this week}
+
+Up to 25 deals. Only prices you actually saw in the search results; never guess a price.`;
+  const { text, hosts } = await search(prompt, 8);
+  const r = parse(text);
+  const deals = (Array.isArray(r?.deals) ? r.deals : []).map((d: any) => cleanDeal(d, hosts)).filter((d: LocalDeal) => fresh(d) && d.price !== null).slice(0, 25);
+  const compare = (Array.isArray(r?.compare) ? r.compare : []).map((c: any) => ({
+    store: str(c?.store, 80), basket_estimate: num(c?.basket_estimate), items_found: Math.max(0, Math.round(Number(c?.items_found) || 0)), note: str(c?.note, 200),
+  })).filter((c: any) => c.store).slice(0, 8);
+  return { deals, summary: { compare, tip: sentences(r?.tip, 300) } };
+}
+
+export async function findFuelPrices(p: { area: string; fuel: string; brands: string[] }) {
+  const fuel = p.fuel === 'diesel' ? 'diesel' : `${p.fuel} petrol`;
+  const prompt = `Today is ${today()}. Find current ${fuel} prices per litre at fuel stations in and near ${p.area}, New Zealand (news, Gaspy pages, station or brand sites, regional price reports).${p.brands.length ? ` They usually fill up at: ${p.brands.join(', ')}.` : ''}
+Also list fuel discounts available in NZ right now (supermarket loyalty programmes, apps, member or day-of-week discounts) and where they apply.
+
+Reply with JSON only, no other text:
+{"stations": [{"title": station name, "store": brand, "location": suburb or street, "price": NZD per litre (number), "valid_until": null, "url": where you saw the price, "note": when the price was seen, e.g. "reported 9 Dec"}],
+ "area_average": typical ${fuel} price per litre in the area (number) or null,
+ "discounts": [{"program": programme or offer, "offer": e.g. "6c/L", "where": brand or stations, "note": conditions in one short sentence}],
+ "tip": one plain sentence on how to pay less for fuel there this week}
+
+Up to 12 stations, cheapest first. Only prices you actually saw; prices change daily, so say when each was seen.`;
+  const { text, hosts } = await search(prompt, 6);
+  const r = parse(text);
+  const deals = (Array.isArray(r?.stations) ? r.stations : []).map((d: any) => ({ ...cleanDeal(d, hosts), unit: 'per litre' }))
+    .filter((d: LocalDeal) => d.title && d.price !== null && d.price > 1 && d.price < 6).sort((a: LocalDeal, b: LocalDeal) => a.price! - b.price!).slice(0, 12);
+  const discounts = (Array.isArray(r?.discounts) ? r.discounts : []).map((d: any) => ({
+    program: str(d?.program, 80), offer: str(d?.offer, 40), where: str(d?.where, 80), note: str(d?.note, 200),
+  })).filter((d: any) => d.program).slice(0, 8);
+  const avg = price3(r?.area_average);
+  return { deals, summary: { area_average: avg && avg > 1 && avg < 6 ? avg : null, discounts, tip: sentences(r?.tip, 300) } };
+}
+
+export async function findClothingDeals(p: { area: string | null; stores: string[]; brands: string[]; who: string | null }) {
+  const prompt = `Today is ${today()}. Find clothing and footwear sales on now in New Zealand${p.area ? ` (in store near ${p.area}, or online with NZ delivery)` : ''}${p.who ? ` for ${p.who}` : ''}.
+Stores they like: ${p.stores.join(', ') || 'any'}. Brands they like: ${p.brands.join(', ') || 'any'}.
+Include store-wide sales, category sales and promo codes valid now. Then list sales expected in the next six weeks (e.g. Boxing Day, end of season, Click Frenzy).
+
+Reply with JSON only, no other text:
+{"deals": [{"title": what's on sale, "store": store or brand, "location": null or the branch, "discount": e.g. "30% off" or "code SUMMER20", "price": a headline price (number) or null, "was_price": number or null, "valid_until": YYYY-MM-DD or null, "url": the sale page as found, "note": conditions in one short sentence or null}],
+ "upcoming": [{"name": sale, "date": YYYY-MM-DD or null, "note": one short sentence}]}
+
+Up to 15 deals. Only sales you actually found in the search results.`;
+  const { text, hosts } = await search(prompt, 6);
+  const r = parse(text);
+  const deals = (Array.isArray(r?.deals) ? r.deals : []).map((d: any) => cleanDeal(d, hosts)).filter(fresh).slice(0, 15);
+  const upcoming = (Array.isArray(r?.upcoming) ? r.upcoming : []).map((u: any) => ({ name: str(u?.name, 80), date: date(u?.date), note: str(u?.note, 200) }))
+    .filter((u: any) => u.name && (!u.date || u.date >= today())).slice(0, 6);
+  return { deals, summary: upcoming };
+}

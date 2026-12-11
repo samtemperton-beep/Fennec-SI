@@ -5,6 +5,7 @@ import { requireAuth, requireFeature, checkAndIncrementUsage } from '../middlewa
 import { DealSearchError } from '../services/dealFinder';
 import { runWatchCheck, runCompetitionSearch, addCompetitionFromLink, runFreebieSearch, MANUAL_GAP_MS } from '../services/deals';
 import { checkScam } from '../services/dealFinder';
+import { runLocalDeals, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from '../services/localDeals';
 import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
@@ -104,6 +105,21 @@ router.post('/competitions/scam-check', requireAuth, requireFeature('competition
   const { data: entered } = await supabase.from('competitions').select('title, host').eq('user_id', req.user.id).in('status', ['entered', 'won']).limit(30);
   try { res.json(await checkScam(text, (entered ?? []).map(c => c.host ? `${c.title} (${c.host})` : c.title))); }
   catch (e: any) { failed(res, e, 'scam check'); }
+});
+
+// ── POST /api/deals/local/:kind/search ── groceries, fuel or clothing now ───
+router.post('/local/:kind/search', requireAuth, requireFeature('local_deals'), async (req: any, res) => {
+  const kind = String(req.params.kind) as LocalKind;
+  if (!LOCAL_KINDS.includes(kind)) return res.status(404).json({ error: 'Unknown kind of deal.' });
+  const userId: string = req.user.id;
+  const { data: p } = await supabase.from('local_deal_prefs').select(`last_${kind}_at`).eq('user_id', userId).maybeSingle();
+  const last = (p as any)?.[`last_${kind}_at`] as string | undefined;
+  if (last && Date.now() - Date.parse(last) < LOCAL_MANUAL_GAP_MS) {
+    return res.status(429).json({ error: `Searched ${ago(last)}. You can search again after 6 hours.` });
+  }
+  if (!await checkAndIncrementUsage(req, res)) return;
+  try { const r = await runLocalDeals(userId, kind); res.json({ found: r.found }); }
+  catch (e: any) { failed(res, e, `${kind} search`); }
 });
 
 export default router;

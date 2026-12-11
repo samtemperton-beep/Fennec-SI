@@ -1,0 +1,127 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import ws from 'ws';
+import { findGroceryDeals, findFuelPrices, findClothingDeals, DealSearchError, type LocalDeal } from './dealFinder';
+import { notify, prefsFor, nzNow } from './notify';
+import { getPlatformSettings } from '../middleware/auth';
+import { canUse } from './plans';
+
+// Deals → Groceries, Fuel and Clothing (deals_local_migration.sql). Weekly
+// searches (fuel twice a week) for the person's area, chosen stores and list;
+// what's found replaces the last search's unsaved results. Plus loyalty points
+// expiry reminders.
+
+const supabase: SupabaseClient = createClient(
+  process.env.SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_KEY!,
+  { realtime: { transport: ws as any } }
+);
+
+export type LocalKind = 'grocery' | 'fuel' | 'clothing';
+export const LOCAL_KINDS: LocalKind[] = ['grocery', 'fuel', 'clothing'];
+const DAY = 24 * 3600_000;
+/** How often each is searched in the background. Fuel prices move fastest. */
+const EVERY: Record<LocalKind, number> = { grocery: 7 * DAY, fuel: 3.5 * DAY, clothing: 7 * DAY };
+export const LOCAL_MANUAL_GAP_MS = 6 * 3600_000;
+const money = (n: number) => `$${n.toFixed(2)}`;
+const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+export async function runLocalDeals(userId: string, kind: LocalKind) {
+  const { data: p, error } = await supabase.from('local_deal_prefs').select('*').eq('user_id', userId).maybeSingle();
+  if (error) throw new DealSearchError('Run deals_local_migration.sql first.');
+  if (!p?.area && kind !== 'clothing') throw new DealSearchError('Add your town or suburb first.');
+
+  let deals: LocalDeal[]; let patch: Record<string, unknown>;
+  if (kind === 'grocery') {
+    if (!p.grocery_stores?.length || !p.staples?.length) throw new DealSearchError('Choose your supermarkets and add a few things you usually buy.');
+    const r = await findGroceryDeals({ area: p.area, stores: p.grocery_stores, staples: p.staples });
+    deals = r.deals; patch = { grocery_compare: r.summary, last_grocery_at: new Date().toISOString() };
+  } else if (kind === 'fuel') {
+    const r = await findFuelPrices({ area: p.area, fuel: p.fuel_type ?? '91', brands: p.fuel_brands ?? [] });
+    deals = r.deals; patch = { fuel_summary: r.summary, last_fuel_at: new Date().toISOString() };
+  } else {
+    if (!p.clothing_stores?.length && !p.clothing_brands?.length) throw new DealSearchError('Add a few stores or brands you like.');
+    const r = await findClothingDeals({ area: p.area, stores: p.clothing_stores ?? [], brands: p.clothing_brands ?? [], who: p.clothing_for });
+    deals = r.deals; patch = { clothing_upcoming: r.summary, last_clothing_at: new Date().toISOString() };
+  }
+
+  // The last search's results go, except ones the person saved or used.
+  await supabase.from('local_deals').delete().eq('user_id', userId).eq('kind', kind).in('status', ['new', 'hidden']);
+  if (deals.length) {
+    const { error: e } = await supabase.from('local_deals').insert(deals.map(d => ({ ...d, kind, user_id: userId })));
+    if (e) throw new Error(e.message);
+  }
+  await supabase.from('local_deal_prefs').update(patch).eq('user_id', userId);
+  return { found: deals.length, deals };
+}
+
+function headline(kind: LocalKind, deals: LocalDeal[]): { title: string; body: string } | null {
+  if (!deals.length) return null;
+  if (kind === 'grocery') {
+    const mine = deals.filter(d => d.item);
+    if (!mine.length) return null;
+    return {
+      title: `${mine.length} special${mine.length === 1 ? '' : 's'} on things you buy`,
+      body: mine.slice(0, 3).map(d => `${d.item ?? d.title} ${d.price !== null ? money(d.price) : ''} at ${d.store ?? 'your supermarket'}`.trim()).join('; ') + '.',
+    };
+  }
+  if (kind === 'fuel') {
+    const c = deals[0];
+    return { title: `Cheapest fuel near you: ${money(c.price!)}/L`, body: `${c.title}${c.location ? `, ${c.location}` : ''}. Prices change daily, so check before you go.` };
+  }
+  return { title: `${deals.length} clothing sale${deals.length === 1 ? '' : 's'} on now`, body: deals.slice(0, 3).map(d => `${d.store ?? d.title}${d.discount ? ` ${d.discount}` : ''}`).join('; ') + '.' };
+}
+
+let ticking = false;
+
+/** Called hourly from the deals job. A few searches per run so a backlog spreads out. */
+export async function localDealsTick(perRun = 10) {
+  if (ticking) return;
+  ticking = true;
+  try {
+    const [settings, { data: profiles }, { data: prefs, error }] = await Promise.all([
+      getPlatformSettings(),
+      supabase.from('profiles').select('id, subscription_tier'),
+      supabase.from('local_deal_prefs').select('user_id, area, grocery_active, fuel_active, clothing_active, grocery_stores, staples, clothing_stores, clothing_brands, last_grocery_at, last_fuel_at, last_clothing_at'),
+    ]);
+    if (error) return; // before deals_local_migration.sql
+    const premium = new Set((profiles ?? []).filter(p => p.subscription_tier === 'premium').map(p => p.id as string));
+    let ran = 0;
+    for (const p of prefs ?? []) {
+      if (ran >= perRun) break;
+      if (!canUse(settings, 'local_deals', premium.has(p.user_id))) continue;
+      for (const kind of LOCAL_KINDS) {
+        if (ran >= perRun) break;
+        if (!(p as any)[`${kind}_active`]) continue;
+        const last = (p as any)[`last_${kind}_at`] as string | null;
+        if (last && Date.now() - Date.parse(last) < EVERY[kind]) continue;
+        const ready = kind === 'grocery' ? p.area && p.grocery_stores?.length && p.staples?.length
+          : kind === 'fuel' ? p.area : (p.clothing_stores?.length || p.clothing_brands?.length);
+        if (!ready) continue;
+        ran++;
+        try {
+          const r = await runLocalDeals(p.user_id, kind);
+          const h = headline(kind, r.deals);
+          if (h && (await prefsFor(p.user_id)).deal_alerts) {
+            await notify(p.user_id, { type: 'local_deals', key: `local:${kind}:${nzNow().date}`, link: `/app/deals/${kind === 'grocery' ? 'groceries' : kind}`, ...h });
+          }
+        } catch (e: any) { console.error(`[deals] local ${kind} ${p.user_id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+      }
+    }
+
+    // Loyalty points about to expire (two weeks out), once per card and date.
+    const today = nzNow().date;
+    const { data: cards } = await supabase.from('loyalty_cards').select('id, user_id, program, points, points_label, expires_on')
+      .gte('expires_on', today).lte('expires_on', addDays(today, 14));
+    for (const c of cards ?? []) {
+      if (!(await prefsFor(c.user_id)).deal_alerts) continue;
+      await notify(c.user_id, {
+        type: 'loyalty_expiry', key: `loyalty:${c.id}:${c.expires_on}`, link: '/app/deals/loyalty',
+        title: `${c.program} ${c.points ? `${Number(c.points).toLocaleString('en-NZ')} ${c.points_label ?? 'points'} ` : ''}expire soon`,
+        body: `They expire on ${new Date(`${c.expires_on}T12:00:00Z`).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'UTC' })}. Use them before then.`,
+      });
+    }
+    if (ran) console.log(`[deals] ${ran} local deal search(es)`);
+  } catch (e: any) {
+    console.error('[deals] local run failed:', e?.message ?? e);
+  } finally { ticking = false; }
+}

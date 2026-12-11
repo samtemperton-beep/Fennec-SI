@@ -1,0 +1,27 @@
+import { createClient } from '@/lib/supabase'
+import { toast } from 'sonner'
+
+// Small pieces shared by the Deals pages.
+
+export const H2: React.CSSProperties = { fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: 16 }
+export const SUB: React.CSSProperties = { fontSize: 12, color: 'var(--text2)', lineHeight: 1.55 }
+export const LABEL: React.CSSProperties = { fontSize: 11, fontFamily: 'Syne, sans-serif', fontWeight: 600, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: '.06em' }
+export const BTN: React.CSSProperties = { padding: '6px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }
+export const PRIMARY: React.CSSProperties = { ...BTN, background: 'var(--primary)', color: 'white', border: 'none' }
+export const inp: React.CSSProperties = { padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, outline: 'none', width: '100%' }
+export const nzd = (n: number, cents = false) => n.toLocaleString('en-NZ', { style: 'currency', currency: 'NZD', maximumFractionDigits: cents ? 2 : 0, minimumFractionDigits: cents ? 2 : 0 })
+export const niceDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+export const todayNZ = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' })
+
+export type SavingKind = 'grocery' | 'fuel' | 'clothing' | 'loyalty' | 'competition' | 'other'
+
+/** Records a saving. Estimated unless the person typed the exact amount. */
+export async function logSaving(kind: SavingKind, amount: number, note: string | null, estimated: boolean, dealId?: string) {
+  if (!(amount > 0)) { toast.error('Enter how much you saved'); return false }
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  const { error } = await supabase.from('savings_log').insert({ user_id: user?.id, kind, amount: Math.round(amount * 100) / 100, note: note?.slice(0, 200) || null, estimated, deal_id: dealId ?? null })
+  if (error) { toast.error(/savings_log/.test(error.message) ? 'Run deals_local_migration.sql first.' : error.message); return false }
+  toast.success(`Saved ${nzd(amount, true)} added to your savings`)
+  return true
+}

@@ -10,7 +10,7 @@ export type Tier = 'free' | 'premium';
 export type PlanFeature =
   | 'helper' | 'analyze' | 'summary' | 'news' | 'top10' | 'opportunities'
   | 'ipo' | 'deep_dive' | 'draft_post' | 'inbox' | 'business' | 'verified' | 'partner'
-  | 'deals' | 'competitions';
+  | 'deals' | 'competitions' | 'local_deals';
 
 export type PlanLimit = 'daily_ai_calls' | 'holdings' | 'discover_results';
 
@@ -34,6 +34,7 @@ export const PLAN_FEATURES: Record<PlanFeature, { label: string; desc: string; d
   // Both search the web each week, which costs more than an ordinary AI answer.
   deals:         { label: 'Big buys',             desc: 'Weekly NZ price checks and when to buy, for things being saved for', defaults: { free: false, premium: true } },
   competitions:  { label: 'Competitions',         desc: 'Weekly search for NZ competitions that match your likes',  defaults: { free: false, premium: true } },
+  local_deals:   { label: 'Local deals',          desc: 'Weekly grocery specials, fuel prices and clothing sales near you', defaults: { free: false, premium: true } },
 };
 
 export const PLAN_LIMITS: Record<PlanLimit, { label: string; desc: string; defaults: Record<Tier, number> }> = {

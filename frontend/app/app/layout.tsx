@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -77,10 +77,27 @@ const SECTIONS = {
           { href: '/app/finance/insurance',    label: 'Insurance',    icon: IconShieldCheck },
         ],
       },
+    ],
+  },
+  deals: {
+    label: 'Deals',
+    icon: IconDiscount2,
+    defaultHref: '/app/deals',
+    groups: [
       {
-        label: 'Shopping',
+        label: 'Save',
         items: [
-          { href: '/app/finance/competitions', label: 'Competitions', icon: IconGift },
+          { href: '/app/deals',           label: 'Overview',  icon: IconDiscount2 },
+          { href: '/app/deals/groceries', label: 'Groceries', icon: IconShoppingCart },
+          { href: '/app/deals/fuel',      label: 'Fuel',      icon: IconGasStation },
+          { href: '/app/deals/clothing',  label: 'Clothing',  icon: IconShirt },
+          { href: '/app/deals/loyalty',   label: 'Loyalty',   icon: IconCards },
+        ],
+      },
+      {
+        label: 'Win',
+        items: [
+          { href: '/app/deals/competitions', label: 'Competitions & freebies', icon: IconGift },
         ],
       },
     ],
@@ -133,6 +150,7 @@ function getActiveSection(pathname: string): SectionKey {
   if (pathname === '/app/dashboard') return 'dashboard'
   if (pathname.startsWith('/app/finance/business')) return 'business'
   if (pathname.startsWith('/app/finance')) return 'finance'
+  if (pathname.startsWith('/app/deals')) return 'deals'
   if (pathname.startsWith('/app/community') || pathname.startsWith('/app/leaderboard') || pathname.startsWith('/app/alerts')) return 'community'
   if (pathname.startsWith('/app/settings') || pathname.startsWith('/app/admin')) return 'dashboard'
   return 'investing'
@@ -157,7 +175,10 @@ const LOCKED_PAGES: { prefix: string; feature: PlanFeature; title: string; blurb
   { prefix: '/app/finance/business', feature: 'business', title: 'The Business section', blurb: 'Track business income and spending, send invoices and keep on top of GST and tax, alongside your household money.' },
   { prefix: '/app/top10', feature: 'top10', title: "Today's Picks", blurb: 'A fresh top 10 of stocks with momentum, refreshed through the day.' },
   { prefix: '/app/finance/deals', feature: 'deals', title: 'Big buys', blurb: 'Saving for something big, like a spa or a car? Fennec checks NZ prices every week, tracks the lowest, and tells you when a sale is worth waiting for.' },
-  { prefix: '/app/finance/competitions', feature: 'competitions', title: 'Competitions', blurb: 'Tell Fennec what you like and it finds NZ competitions worth entering each week, and reminds you before the ones you save close.' },
+  { prefix: '/app/deals/groceries', feature: 'local_deals', title: 'Grocery deals', blurb: 'Fennec checks this week’s specials at your supermarkets for the things you buy, and which store is cheapest for your list.' },
+  { prefix: '/app/deals/fuel', feature: 'local_deals', title: 'Fuel prices', blurb: 'The cheapest fuel near you, twice a week, and which discounts suit where you fill up.' },
+  { prefix: '/app/deals/clothing', feature: 'local_deals', title: 'Clothing sales', blurb: 'Sales on now at the stores and brands you like, and the big sales coming up.' },
+  { prefix: '/app/deals/competitions', feature: 'competitions', title: 'Competitions', blurb: 'Tell Fennec what you like and it finds NZ competitions worth entering each week, and reminds you before the ones you save close.' },
   { prefix: '/app/opportunities', feature: 'opportunities', title: 'Discover', blurb: 'Under-the-radar companies matched to your risk level and interests.' },
 ]
 
@@ -265,6 +286,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     dashboard: 'dashboard',
     investing: 'investments',
     finance: 'finance',
+    deals: 'deals',
     business: 'business',
     community: 'community',
   }
@@ -273,6 +295,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (key === 'dashboard') return true // always show
     // Business used to live under Finance, so finance users keep access
     if (key === 'business') return enabledFeatures.includes('business') || enabledFeatures.includes('finance')
+    // Deals grew out of Finance (competitions), so finance users get it too
+    if (key === 'deals') return enabledFeatures.includes('deals') || enabledFeatures.includes('finance')
     return enabledFeatures.includes(SECTION_FEATURE_MAP[key])
   }
 
