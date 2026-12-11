@@ -33,6 +33,7 @@ interface Comp {
   entry_method: 'form' | 'social' | 'purchase' | 'skill' | 'other' | null; purchase_required: boolean | null
   worth_score: number | null; why: string | null; status: 'new' | 'saved' | 'entered' | 'skipped'; found_at: string
   draw_on?: string | null; entered_on?: string | null; entry_email?: string | null
+  phone_shared?: boolean; phone_stopped_at?: string | null
 }
 type Tab = 'new' | 'saved' | 'entered'
 
@@ -126,6 +127,12 @@ export default function CompetitionsPage() {
     toast.success('Saved. Fennec will match emails sent to it to this competition.')
   }
 
+  async function setPhone(c: Comp, patch: { phone_shared?: boolean; phone_stopped_at?: string | null }) {
+    const { error } = await supabase.from('competitions').update(patch).eq('id', c.id)
+    if (error) { toast.error(/phone_/.test(error.message) ? 'Run competition_phone_migration.sql first.' : error.message); return }
+    setComps(cs => cs.map(x => x.id === c.id ? { ...x, ...patch } : x))
+  }
+
   async function setDraw(c: Comp, draw_on: string | null) {
     const { error } = await supabase.from('competitions').update({ draw_on }).eq('id', c.id)
     if (error) { toast.error(/draw_on/.test(error.message) ? 'Run competition_entry_migration.sql first.' : error.message); return }
@@ -141,6 +148,8 @@ export default function CompetitionsPage() {
   const shown = (tab === 'entered' ? enteredList : open.filter(c => c.status === tab)).sort((a, b) => tab === 'new'
     ? (b.worth_score ?? 0) - (a.worth_score ?? 0)
     : (a.closes_on ?? '9999').localeCompare(b.closes_on ?? '9999'))
+  // Drawn competitions that have your number: reply STOP to their texts.
+  const textsToStop = comps.filter(c => c.status === 'entered' && c.phone_shared && !c.phone_stopped_at && !!drawOf(c) && drawOf(c)! <= today)
   const count = (t: Tab) => t === 'entered' ? enteredList.length : open.filter(c => c.status === t).length
 
   if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><LoadingSpinner size={28} /></div>
@@ -245,7 +254,20 @@ export default function CompetitionsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2" style={{ gap: 14 }}>
-              {shown.map(c => <CompCard key={c.id} c={c} usual={me.address} onStatus={s => setStatus(c, s)} onDraw={d => setDraw(c, d)} onEntryEmail={e => setEntryEmail(c, e)} />)}
+              {shown.map(c => <CompCard key={c.id} c={c} usual={me.address} onStatus={s => setStatus(c, s)} onDraw={d => setDraw(c, d)} onEntryEmail={e => setEntryEmail(c, e)} onPhone={v => setPhone(c, { phone_shared: v, phone_stopped_at: null })} />)}
+            </div>
+          )}
+
+          {textsToStop.length > 0 && (
+            <div className="card" style={{ padding: 20, marginTop: 20 }}>
+              <p style={H2}>Texts to stop</p>
+              <p style={SUB}>These have been drawn and have your phone number. If they send marketing texts, reply <b>STOP</b>; they have to stop within 5 working days. Forward any that don’t, or any scam, free to <b>7726</b>.</p>
+              {textsToStop.map(c => (
+                <div key={c.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--border)', marginTop: 8, flexWrap: 'wrap' }}>
+                  <span style={{ flex: 1, fontSize: 13 }}>{c.title}{c.host ? <span style={{ color: 'var(--text2)' }}> · {c.host}</span> : null}</span>
+                  <button onClick={() => setPhone(c, { phone_stopped_at: new Date().toISOString() })} style={BTN}><IconCheck size={12} /> Done</button>
+                </div>
+              ))}
             </div>
           )}
 
@@ -260,7 +282,7 @@ export default function CompetitionsPage() {
   )
 }
 
-function CompCard({ c, usual, onStatus, onDraw, onEntryEmail }: { c: Comp; usual: string | null; onStatus: (s: Comp['status']) => void; onDraw: (d: string | null) => void; onEntryEmail: (e: string) => void }) {
+function CompCard({ c, usual, onStatus, onDraw, onEntryEmail, onPhone }: { c: Comp; usual: string | null; onStatus: (s: Comp['status']) => void; onDraw: (d: string | null) => void; onEntryEmail: (e: string) => void; onPhone: (v: boolean) => void }) {
   const left = c.closes_on ? daysUntil(c.closes_on) : null
   const score = c.worth_score ?? 0
   const scoreColor = score >= 8 ? 'var(--green)' : score >= 5 ? 'var(--primary)' : 'var(--text2)'
@@ -296,6 +318,12 @@ function CompCard({ c, usual, onStatus, onDraw, onEntryEmail }: { c: Comp; usual
             onBlur={e => onEntryEmail(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
             style={{ ...inp, width: 230, padding: '3px 6px', fontSize: 12 }} />
           <span>only if it wasn’t your usual address, e.g. a one-off alias</span>
+        </label>
+      )}
+      {c.status === 'entered' && (
+        <label style={{ ...SUB, fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+          <input type="checkbox" checked={!!c.phone_shared} onChange={e => onPhone(e.target.checked)} />
+          Shared my phone <span>(after the draw you’ll be reminded to reply STOP to their texts)</span>
         </label>
       )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>

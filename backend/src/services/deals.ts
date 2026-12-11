@@ -131,23 +131,35 @@ async function closingReminders(userId: string) {
   return made;
 }
 
-/** After a competition's draw: a nudge to unsubscribe from the promoter (once per competition). */
+/** After a competition's draw: a nudge to unsubscribe from the promoter's
+ * emails and, if the phone number was shared, to reply STOP to their texts
+ * (once per competition). */
 async function drawReminders(userId: string) {
   const today = nzNow().date;
-  const { data } = await supabase.from('competition_senders').select('competition_id, competitions(id, title, closes_on, draw_on)')
-    .eq('user_id', userId).eq('status', 'active').not('competition_id', 'is', null);
+  const [{ data: linked }, first] = await Promise.all([
+    supabase.from('competition_senders').select('competition_id').eq('user_id', userId).eq('status', 'active').not('competition_id', 'is', null),
+    supabase.from('competitions').select('id, title, closes_on, draw_on, phone_shared, phone_stopped_at').eq('user_id', userId).eq('status', 'entered'),
+  ]);
+  // phone_shared comes with competition_phone_migration.sql; before it, emails only.
+  const comps = (first.error
+    ? (await supabase.from('competitions').select('id, title, closes_on, draw_on').eq('user_id', userId).eq('status', 'entered')).data
+    : first.data) as { id: string; title: string; closes_on: string | null; draw_on: string | null; phone_shared?: boolean; phone_stopped_at?: string | null }[] | null;
+  const mail = new Set((linked ?? []).map(r => r.competition_id as string));
   let made = 0;
-  const seen = new Set<string>();
-  for (const r of (data ?? []) as any[]) {
-    const c = r.competitions;
-    if (!c || seen.has(c.id)) continue;
-    seen.add(c.id);
+  for (const c of comps ?? []) {
     const drawn = c.draw_on ?? (c.closes_on ? addDays(c.closes_on, 14) : null);
     if (!drawn || drawn > today || drawn < addDays(today, -30)) continue;
+    const hasMail = mail.has(c.id);
+    const phone = !!c.phone_shared && !c.phone_stopped_at;
+    if (!hasMail && !phone) continue;
+    const body = hasMail && phone
+      ? "If you haven't heard you've won, unsubscribe from their emails on Competitions, and reply STOP to any marketing texts from them."
+      : hasMail
+        ? "If you haven't heard you've won, unsubscribe from the promoter's emails on Competitions."
+        : "You shared your phone number. If they send marketing texts, reply STOP (they must stop within 5 working days).";
     if (await notify(userId, {
       type: 'competition_drawn', key: `comp-drawn:${c.id}`, link: '/app/finance/competitions',
-      title: `${c.title} has been drawn`,
-      body: "If you haven't heard you've won, unsubscribe from the promoter's emails on Competitions.",
+      title: `${c.title} has been drawn`, body,
     })) made++;
   }
   return made;
@@ -228,8 +240,11 @@ export async function dealsTick() {
     for (const id of [...new Set((ent ?? []).map(e => e.user_id as string))].filter(can.comps).slice(0, PER_RUN)) {
       try { await scanCompMail(id); } catch (e: any) { console.error(`[deals] comps mail ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
     }
-    const { data: s2 } = await supabase.from('competition_senders').select('user_id').eq('status', 'active').not('competition_id', 'is', null);
-    for (const id of new Set((s2 ?? []).map(r => r.user_id as string))) {
+    const [{ data: s2 }, { data: p2 }] = await Promise.all([
+      supabase.from('competition_senders').select('user_id').eq('status', 'active').not('competition_id', 'is', null),
+      supabase.from('competitions').select('user_id').eq('status', 'entered').eq('phone_shared', true).is('phone_stopped_at', null), // null data before the migration
+    ]);
+    for (const id of new Set([...(s2 ?? []), ...(p2 ?? [])].map(r => r.user_id as string))) {
       if (!can.comps(id) || !(await prefsFor(id)).competition_alerts) continue;
       notes += await drawReminders(id).catch(() => 0);
     }
