@@ -81,6 +81,8 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   competition_found: { icon: IconGift,            color: '#a855f7', group: 'money' },
   competition_closing: { icon: IconGift,          color: '#f59e0b', group: 'money' },
   competition_drawn: { icon: IconGift,            color: '#64748b', group: 'money' },
+  competition_again: { icon: IconGift,            color: '#2c6e6a', group: 'money' },
+  competition_birthday: { icon: IconGift,         color: '#ec4899', group: 'money' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
 const MUTABLE = new Set(['stop_loss', 'take_profit', 'watchlist_signal', 'earnings_reminder'])
@@ -552,7 +554,7 @@ export default function NotificationsPage() {
             <Row k="rental_alerts" label="Rent" desc="When rent for a property on Finance → Rental hasn’t arrived a few days after it was due" />
             <Row k="insurance_alerts" label="Insurance renewals" desc="Four weeks before a policy on Finance → Insurance renews, so you can compare quotes" />
             <Row k="deal_alerts" label="Big buys" desc="When something on Budget → Big buys hits your price or a new low, and a few days before a sale worth waiting for" />
-            <Row k="competition_alerts" label="Competitions" desc="When Fennec finds new competitions for you, two days before a saved one closes, and after an entered one is drawn" />
+            <Row k="competition_alerts" label="Competitions" desc="New competitions found, two days before a saved one closes, ones you can enter again today, after an entered one is drawn, and birthday rewards" />
           </Section>
 
           <Section icon={IconBuildingStore} color="#f59e0b" title="Business">

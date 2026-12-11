@@ -188,7 +188,8 @@ function privateIp(ip: string) {
   return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
 }
 
-async function safeUrl(raw: string): Promise<URL | null> {
+/** An https link to a public host (not localhost or a private network), or null. */
+export async function publicUrl(raw: string): Promise<URL | null> {
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return null;
@@ -207,7 +208,7 @@ export async function oneClickUnsubscribe(userId: string, senderId: string): Pro
   if (!s) throw new CompMailError("That sender wasn't found.");
   const fallback = s.unsubscribe_url ?? s.unsubscribe_mailto ?? null;
   if (!s.one_click || !s.unsubscribe_url) return { done: false, open: fallback };
-  const u = await safeUrl(s.unsubscribe_url);
+  const u = await publicUrl(s.unsubscribe_url);
   if (!u) return { done: false, open: fallback };
   try {
     const r = await fetch(u, {

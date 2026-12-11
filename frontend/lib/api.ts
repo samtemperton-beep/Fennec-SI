@@ -312,6 +312,12 @@ export const api = {
     apiFetch(`/api/deals/${encodeURIComponent(watchId)}/check`, { method: 'POST', body: JSON.stringify({}) }),
   searchCompetitions: (): Promise<{ found: number }> =>
     apiFetch('/api/deals/competitions/search', { method: 'POST', body: JSON.stringify({}) }),
+  addCompetitionByLink: (url: string, text?: string | null): Promise<{ title: string }> =>
+    apiFetch('/api/deals/competitions/from-link', { method: 'POST', body: JSON.stringify({ url, text: text || null }) }),
+  searchFreebies: (): Promise<{ found: number }> =>
+    apiFetch('/api/deals/competitions/freebies/search', { method: 'POST', body: JSON.stringify({}) }),
+  scamCheck: (text: string): Promise<{ verdict: 'likely_scam' | 'suspicious' | 'looks_genuine' | 'unsure'; summary: string; signs: string[]; next_steps: string[] }> =>
+    apiFetch('/api/deals/competitions/scam-check', { method: 'POST', body: JSON.stringify({ text }) }),
   scanCompMail: (): Promise<{ address: string; senders: number; newSenders: number; maybeWon: number }> =>
     apiFetch('/api/deals/competitions/mail-scan', { method: 'POST', body: JSON.stringify({}) }),
   unsubscribeSender: (id: string): Promise<{ done: boolean; open: string | null }> =>

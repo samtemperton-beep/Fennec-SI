@@ -3,7 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import ws from 'ws';
 import { requireAuth, requireFeature, checkAndIncrementUsage } from '../middleware/auth';
 import { DealSearchError } from '../services/dealFinder';
-import { runWatchCheck, runCompetitionSearch, MANUAL_GAP_MS } from '../services/deals';
+import { runWatchCheck, runCompetitionSearch, addCompetitionFromLink, runFreebieSearch, MANUAL_GAP_MS } from '../services/deals';
+import { checkScam } from '../services/dealFinder';
 import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
@@ -71,6 +72,38 @@ router.post('/competitions/senders/:id/unsubscribe', requireAuth, requireFeature
     if (e instanceof CompMailError) return res.status(404).json({ error: e.message });
     res.status(502).json({ error: "Couldn't unsubscribe just now." });
   }
+});
+
+// ── POST /api/deals/competitions/from-link { url, text? } ── add one by its link
+router.post('/competitions/from-link', requireAuth, requireFeature('competitions'), async (req: any, res) => {
+  const url = String(req.body?.url ?? '').trim().slice(0, 600);
+  const text = typeof req.body?.text === 'string' ? req.body.text.slice(0, 20000) : null;
+  if (!/^https?:\/\/\S+$/i.test(url)) return res.status(400).json({ error: 'Paste the competition’s link (starting https://).' });
+  if (!await checkAndIncrementUsage(req, res)) return;
+  try { res.json(await addCompetitionFromLink(req.user.id, url, text)); }
+  catch (e: any) { failed(res, e, 'add by link'); }
+});
+
+// ── POST /api/deals/competitions/freebies/search ── find freebies now ───────
+router.post('/competitions/freebies/search', requireAuth, requireFeature('competitions'), async (req: any, res) => {
+  const userId: string = req.user.id;
+  const { data: p } = await supabase.from('competition_prefs').select('freebies_searched_at').eq('user_id', userId).maybeSingle();
+  if (p?.freebies_searched_at && Date.now() - Date.parse(p.freebies_searched_at) < MANUAL_GAP_MS) {
+    return res.status(429).json({ error: `Searched ${ago(p.freebies_searched_at)}. You can search again after 6 hours.` });
+  }
+  if (!await checkAndIncrementUsage(req, res)) return;
+  try { res.json(await runFreebieSearch(userId)); }
+  catch (e: any) { failed(res, e, 'freebies search'); }
+});
+
+// ── POST /api/deals/competitions/scam-check { text } ── is this win genuine? ─
+router.post('/competitions/scam-check', requireAuth, requireFeature('competitions'), async (req: any, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 6000) : '';
+  if (text.length < 20) return res.status(400).json({ error: 'Paste the whole message, including who it’s from.' });
+  if (!await checkAndIncrementUsage(req, res)) return;
+  const { data: entered } = await supabase.from('competitions').select('title, host').eq('user_id', req.user.id).in('status', ['entered', 'won']).limit(30);
+  try { res.json(await checkScam(text, (entered ?? []).map(c => c.host ? `${c.title} (${c.host})` : c.title))); }
+  catch (e: any) { failed(res, e, 'scam check'); }
 });
 
 export default router;
