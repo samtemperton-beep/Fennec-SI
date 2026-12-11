@@ -550,7 +550,7 @@ export default function NotificationsPage() {
             <Row k="buddy_alerts" label="Your buddies" desc="When someone you're an accountability buddy for slips, goes over budget or misses a goal" />
             <Row k="rental_alerts" label="Rent" desc="When rent for a property on Finance → Rental hasn’t arrived a few days after it was due" />
             <Row k="insurance_alerts" label="Insurance renewals" desc="Four weeks before a policy on Finance → Insurance renews, so you can compare quotes" />
-            <Row k="deal_alerts" label="Big buys" desc="When something on Finance → Big buys hits your price or a new low, and a few days before a sale worth waiting for" />
+            <Row k="deal_alerts" label="Big buys" desc="When something on Budget → Big buys hits your price or a new low, and a few days before a sale worth waiting for" />
             <Row k="competition_alerts" label="Competitions" desc="When Fennec finds new competitions for you, and two days before a saved one closes" />
           </Section>
 

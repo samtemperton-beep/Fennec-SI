@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconTag, IconGift } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -69,7 +69,7 @@ const SECTIONS = {
         label: 'Household',
         items: [
           { href: '/app/finance/accounts',     label: 'Accounts',     icon: IconBuildingBank, also: ['/app/finance/transactions'] },
-          { href: '/app/finance/budget',       label: 'Budget',       icon: IconWallet },
+          { href: '/app/finance/budget',       label: 'Budget',       icon: IconWallet, also: ['/app/finance/deals'] },
           { href: '/app/finance/bills',        label: 'Bills',        icon: IconReceipt },
           { href: '/app/finance/savings',      label: 'Savings',      icon: IconCoins },
           { href: '/app/finance/kiwisaver',    label: 'KiwiSaver',    icon: IconPigMoney },
@@ -80,7 +80,6 @@ const SECTIONS = {
       {
         label: 'Shopping',
         items: [
-          { href: '/app/finance/deals',        label: 'Big buys',     icon: IconTag },
           { href: '/app/finance/competitions', label: 'Competitions', icon: IconGift },
         ],
       },

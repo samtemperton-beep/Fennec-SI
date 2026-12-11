@@ -7,8 +7,9 @@ import { IconTag, IconPlus, IconRefresh, IconTrash, IconExternalLink, IconTarget
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
+import { BudgetTabs } from '@/components/budget/BudgetTabs'
 
-// Finance → Big buys (deals_migration.sql). Something expensive being saved
+// Finance → Budget → Big buys (deals_migration.sql). Something expensive being saved
 // for: Fennec checks NZ prices weekly (or on "Check prices"), keeps every price
 // it finds, and says whether to buy now or wait for a sale.
 
@@ -134,7 +135,10 @@ export default function BigBuysPage() {
             Saving for something big, like a spa pool or a car? Fennec searches NZ retailers and dealers every week, keeps the lowest price, and tells you whether to buy now or hold out for a sale.
           </p>
         </div>
-        {!needsMigration && <button onClick={() => startEdit()} style={{ ...PRIMARY, padding: '9px 16px', fontSize: 13 }}><IconPlus size={14} /> Add a big buy</button>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <BudgetTabs />
+          {!needsMigration && <button onClick={() => startEdit()} style={{ ...PRIMARY, padding: '9px 16px', fontSize: 13 }}><IconPlus size={14} /> Add a big buy</button>}
+        </div>
       </div>
 
       {needsMigration && (
