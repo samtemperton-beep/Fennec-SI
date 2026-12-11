@@ -17,6 +17,7 @@ interface Sender {
   id: string; sender: string; name: string | null; domain: string; subject: string | null
   first_seen: string; last_seen: string; one_click: boolean; unsubscribe_url: string | null; unsubscribe_mailto: string | null
   maybe_won: boolean; status: 'active' | 'unsubscribed' | 'kept'; unsubscribed_at: string | null
+  to_address?: string | null
   competitions: { id: string; title: string; closes_on: string | null; draw_on: string | null } | null
 }
 const SUB: React.CSSProperties = { fontSize: 12, color: 'var(--text2)', lineHeight: 1.55 }
@@ -49,9 +50,10 @@ export function CompEmailsCard({ address, myName }: { address: string | null; my
   const [missing, setMissing] = useState(false)
 
   async function load() {
-    const { data, error } = await supabase.from('competition_senders')
-      .select('id, sender, name, domain, subject, first_seen, last_seen, one_click, unsubscribe_url, unsubscribe_mailto, maybe_won, status, unsubscribed_at, competitions(id, title, closes_on, draw_on)')
-      .order('last_seen', { ascending: false }).limit(300)
+    const cols = 'id, sender, name, domain, subject, first_seen, last_seen, one_click, unsubscribe_url, unsubscribe_mailto, maybe_won, status, unsubscribed_at, competitions(id, title, closes_on, draw_on)'
+    const get = (c: string) => supabase.from('competition_senders').select(c).order('last_seen', { ascending: false }).limit(300)
+    let { data, error } = await get(`${cols}, to_address`)
+    if (error && /to_address/.test(error.message)) ({ data, error } = await get(cols)) // before competition_address_migration.sql
     if (error) { if (/competition_senders/.test(error.message)) setMissing(true); else toast.error(error.message); setRows([]); return }
     setRows((data ?? []) as any)
   }
@@ -133,6 +135,9 @@ export function CompEmailsCard({ address, myName }: { address: string | null; my
                     {d ? (d <= today ? ` · drawn ${nice(d)}${s.competitions?.draw_on ? '' : ' (about)'}` : ` · draw ${nice(d)}${s.competitions?.draw_on ? '' : ' (about)'}`) : ''}
                     {s.subject ? ` · latest: “${s.subject}”` : ''}
                   </p>
+                  {s.to_address && s.to_address !== address && /@(duck\.com|mozmail\.com|simplelogin\.|aleeas\.com|slmail\.me|anonaddy\.|addy\.io|privaterelay\.appleid\.com|passmail\.)/.test(s.to_address) && (
+                    <p style={{ ...SUB, fontSize: 11 }}>Sent to your alias {s.to_address}. After the draw you can also just turn that alias off in your alias service.</p>
+                  )}
                   {s.maybe_won && <p style={{ ...SUB, fontSize: 11, color: '#b77f00' }}>Open the email to check. A real prize never asks for a fee or your bank or card details.</p>}
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

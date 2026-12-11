@@ -32,7 +32,7 @@ interface Comp {
   id: string; title: string; host: string | null; prize: string | null; prize_value: number | null; closes_on: string | null; url: string
   entry_method: 'form' | 'social' | 'purchase' | 'skill' | 'other' | null; purchase_required: boolean | null
   worth_score: number | null; why: string | null; status: 'new' | 'saved' | 'entered' | 'skipped'; found_at: string
-  draw_on?: string | null; entered_on?: string | null
+  draw_on?: string | null; entered_on?: string | null; entry_email?: string | null
 }
 type Tab = 'new' | 'saved' | 'entered'
 
@@ -114,6 +114,16 @@ export default function CompetitionsPage() {
     if (error && /entered_on/.test(error.message)) ({ error } = await supabase.from('competitions').update({ status }).eq('id', c.id))
     if (error) { toast.error(error.message); return }
     setComps(cs => cs.map(x => x.id === c.id ? { ...x, ...patch } : x))
+  }
+
+  async function setEntryEmail(c: Comp, raw: string) {
+    const entry_email = raw.trim().toLowerCase() || null
+    if (entry_email === (c.entry_email ?? null)) return
+    if (entry_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(entry_email)) { toast.error("That doesn't look like an email address"); return }
+    const { error } = await supabase.from('competitions').update({ entry_email }).eq('id', c.id)
+    if (error) { toast.error(/entry_email/.test(error.message) ? 'Run competition_address_migration.sql first.' : error.message); return }
+    setComps(cs => cs.map(x => x.id === c.id ? { ...x, entry_email } : x))
+    toast.success('Saved. Fennec will match emails sent to it to this competition.')
   }
 
   async function setDraw(c: Comp, draw_on: string | null) {
@@ -235,7 +245,7 @@ export default function CompetitionsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2" style={{ gap: 14 }}>
-              {shown.map(c => <CompCard key={c.id} c={c} onStatus={s => setStatus(c, s)} onDraw={d => setDraw(c, d)} />)}
+              {shown.map(c => <CompCard key={c.id} c={c} usual={me.address} onStatus={s => setStatus(c, s)} onDraw={d => setDraw(c, d)} onEntryEmail={e => setEntryEmail(c, e)} />)}
             </div>
           )}
 
@@ -250,7 +260,7 @@ export default function CompetitionsPage() {
   )
 }
 
-function CompCard({ c, onStatus, onDraw }: { c: Comp; onStatus: (s: Comp['status']) => void; onDraw: (d: string | null) => void }) {
+function CompCard({ c, usual, onStatus, onDraw, onEntryEmail }: { c: Comp; usual: string | null; onStatus: (s: Comp['status']) => void; onDraw: (d: string | null) => void; onEntryEmail: (e: string) => void }) {
   const left = c.closes_on ? daysUntil(c.closes_on) : null
   const score = c.worth_score ?? 0
   const scoreColor = score >= 8 ? 'var(--green)' : score >= 5 ? 'var(--primary)' : 'var(--text2)'
@@ -277,6 +287,15 @@ function CompCard({ c, onStatus, onDraw }: { c: Comp; onStatus: (s: Comp['status
           Draw date
           <input type="date" value={c.draw_on ?? ''} onChange={e => onDraw(e.target.value || null)} style={{ ...inp, width: 'auto', padding: '3px 6px', fontSize: 12 }} />
           {!c.draw_on && <span>(from the terms; otherwise taken as 2 weeks after closing)</span>}
+        </label>
+      )}
+      {c.status === 'entered' && (
+        <label style={{ ...SUB, fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          Entered with
+          <input key={c.entry_email ?? ''} type="email" maxLength={200} defaultValue={c.entry_email ?? ''} placeholder={usual ?? 'the address you used'}
+            onBlur={e => onEntryEmail(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+            style={{ ...inp, width: 230, padding: '3px 6px', fontSize: 12 }} />
+          <span>only if it wasn’t your usual address, e.g. a one-off alias</span>
         </label>
       )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>

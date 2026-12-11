@@ -36,19 +36,26 @@ export function EntryDetailsCard({ onLoaded }: { onLoaded?: (x: { address: strin
   const [has, setHas] = useState(false)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [comps, setComps] = useState<string | null>(null)
+  const [plus, setPlus] = useState<string | null>(null)          // you+comps@gmail.com
+  const [custom, setCustom] = useState<string | null>(null)      // chosen address, if any
+  const [addrEdit, setAddrEdit] = useState<'plus' | 'custom' | null>(null)
+  const [addrInput, setAddrInput] = useState('')
   const [gmail, setGmail] = useState<boolean | null>(null)
+  const comps = custom || plus
   const [missingTable, setMissingTable] = useState(false)
   const bm = useRef<HTMLAnchorElement>(null)
 
   useEffect(() => {
     (async () => {
-      const [{ data, error }, g] = await Promise.all([
+      const [{ data, error }, g, p] = await Promise.all([
         supabase.from('competition_profile').select('*').maybeSingle(),
         api.gmailStatus().catch(() => null),
+        supabase.from('competition_prefs').select('entry_address').maybeSingle(), // errors before competition_address_migration.sql
       ])
-      const address = g?.connected && g.email ? g.email.replace(/^([^@+]+)(\+[^@]*)?@/, '$1+comps@').toLowerCase() : null
-      setGmail(!!g?.connected); setComps(address)
+      const plusAddr = g?.connected && g.email ? g.email.replace(/^([^@+]+)(\+[^@]*)?@/, '$1+comps@').toLowerCase() : null
+      const chosen = (p.data as any)?.entry_address ?? null
+      const address = chosen || plusAddr
+      setGmail(!!g?.connected); setPlus(plusAddr); setCustom(chosen)
       onLoaded?.({ address, name: [data?.first_name, data?.last_name].filter(Boolean).join(' ') })
       if (error) { if (/competition_profile/.test(error.message)) setMissingTable(true); else toast.error(error.message); return }
       if (data) { setD({ ...EMPTY, ...data }); setHas(true) }
@@ -59,6 +66,24 @@ export function EntryDetailsCard({ onLoaded }: { onLoaded?: (x: { address: strin
 
   // React won't render a javascript: link, so the bookmark's address is set directly.
   useEffect(() => { if (bm.current && has) bm.current.setAttribute('href', makeBookmarklet(d)) }, [d, has, editing])
+
+  async function saveAddress(next: string | null) {
+    const value = next?.trim().toLowerCase() || null
+    if (value && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) return toast.error("That doesn't look like an email address")
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('competition_prefs').upsert({ user_id: user?.id, entry_address: value }, { onConflict: 'user_id' })
+    if (error) return toast.error(/entry_address/.test(error.message) ? 'One database update needed: run competition_address_migration.sql.' : error.message)
+    const before = comps
+    setCustom(value); setAddrEdit(null)
+    const after = value || plus
+    // The entry email follows the setting, unless it was set to something else on purpose.
+    if (has && (!d.email || d.email === before) && after) {
+      const { error: e2 } = await supabase.from('competition_profile').update({ email: after, updated_at: new Date().toISOString() }).eq('user_id', user?.id ?? '')
+      if (!e2) setD(x => ({ ...x, email: after }))
+    }
+    onLoaded?.({ address: after, name: [d.first_name, d.last_name].filter(Boolean).join(' ') })
+    toast.success(has ? 'Saved. Drag a fresh Fennec fill button to your bookmarks bar.' : 'Saved')
+  }
 
   async function save() {
     setSaving(true)
@@ -86,23 +111,48 @@ export function EntryDetailsCard({ onLoaded }: { onLoaded?: (x: { address: strin
         {has && !editing && <button onClick={() => setEditing(true)} style={BTN}>Edit</button>}
       </div>
 
-      {/* The competitions address */}
-      <div style={{ marginTop: 10, padding: 12, borderRadius: 10, background: 'var(--surface2)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <IconMail size={16} style={{ color: 'var(--primary)' }} />
-        {comps ? (
-          <>
-            <span style={{ fontSize: 13 }}>Enter with <b style={{ fontFamily: 'DM Mono, monospace' }}>{comps}</b></span>
-            <button onClick={() => copy(comps, 'Address')} style={BTN}><IconCopy size={12} /> Copy</button>
-            <span style={{ ...SUB, flexBasis: '100%' }}>
-              It arrives in your normal Gmail, and Fennec can tell which promoters email it so you can unsubscribe after the draw.
-              Tip: in Gmail, search <code>to:{comps}</code>, choose <i>Create filter</i>, then <i>Skip the inbox</i> and <i>Apply the label</i> “Competitions”, so it stays out of your inbox.
-              A few forms reject the +; use your normal address there.
+      {/* The competitions address: a setting */}
+      <div style={{ marginTop: 10, padding: 12, borderRadius: 10, background: 'var(--surface2)' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <IconMail size={16} style={{ color: 'var(--primary)' }} />
+          {comps ? (
+            <>
+              <span style={{ fontSize: 13 }}>Enter with <b style={{ fontFamily: 'DM Mono, monospace' }}>{comps}</b>{custom ? '' : ' (Gmail +comps)'}</span>
+              <button onClick={() => copy(comps, 'Address')} style={BTN}><IconCopy size={12} /> Copy</button>
+            </>
+          ) : (
+            <span style={SUB}>
+              {gmail === false ? <>Connect Gmail on <Link href="/app/finance/bills" style={{ color: 'var(--primary)', fontWeight: 600 }}>Bills</Link> (read-only) so Fennec can watch your competitions address and help you unsubscribe after draws.</> : 'Checking Gmail…'}
             </span>
-          </>
-        ) : (
-          <span style={SUB}>
-            {gmail === false ? <>Connect Gmail on <Link href="/app/finance/bills" style={{ color: 'var(--primary)', fontWeight: 600 }}>Bills</Link> (read-only) to get a +comps address that Fennec can watch for unsubscribing after draws.</> : 'Checking Gmail…'}
-          </span>
+          )}
+          {addrEdit === null && <button onClick={() => { setAddrEdit(custom ? 'custom' : 'plus'); setAddrInput(custom ?? '') }} style={{ ...BTN, marginLeft: 'auto' }}>Change</button>}
+        </div>
+
+        {addrEdit !== null ? (
+          <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="radio" checked={addrEdit === 'plus'} onChange={() => setAddrEdit('plus')} style={{ marginTop: 3 }} />
+              <span><b>Gmail +comps</b>{plus ? <> ({plus})</> : null}<br /><span style={SUB}>No setup. Keeps competition mail sorted, but your real address is easy to work out.</span></span>
+            </label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="radio" checked={addrEdit === 'custom'} onChange={() => setAddrEdit('custom')} style={{ marginTop: 3 }} />
+              <span><b>Another address</b><br /><span style={SUB}>A separate Gmail or an email alias (DuckDuckGo, SimpleLogin, Firefox Relay, addy.io). It must forward to the Gmail you connected, so Fennec can see what arrives.</span></span>
+            </label>
+            {addrEdit === 'custom' && (
+              <input value={addrInput} onChange={e => setAddrInput(e.target.value)} placeholder="e.g. mycomps@duck.com" type="email" maxLength={200} style={{ ...inp, maxWidth: 360, marginLeft: 22 }} />
+            )}
+            <div style={{ display: 'flex', gap: 8, marginLeft: 22 }}>
+              <button onClick={() => saveAddress(addrEdit === 'custom' ? addrInput : null)} style={PRIMARY}>Save</button>
+              <button onClick={() => setAddrEdit(null)} style={BTN}>Cancel</button>
+            </div>
+          </div>
+        ) : comps && (
+          <p style={{ ...SUB, marginTop: 6 }}>
+            Fennec watches mail to this address (read-only) so you can unsubscribe after each draw.
+            If you use a different alias for one competition, add it to that competition when you mark it entered.
+            {!custom && <> A few forms reject the +; use your normal address there.</>}
+            {' '}Tip: in Gmail, search <code>to:{comps}</code>, choose <i>Create filter</i>, then <i>Skip the inbox</i> and <i>Apply the label</i> “Competitions”.
+          </p>
         )}
       </div>
 
