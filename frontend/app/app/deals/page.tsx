@@ -4,7 +4,8 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { IconShoppingCart, IconGasStation, IconShirt, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight } from '@tabler/icons-react'
+import { IconShoppingCart, IconGasStation, IconShirt, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight, IconCalendarStats, IconSparkles } from '@tabler/icons-react'
+import { api } from '@/lib/api'
 import { createClient } from '@/lib/supabase'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useDealSpend } from '@/components/deals/useDealSpend'
@@ -18,7 +19,13 @@ import type { SpendKind } from '@/lib/dealSpend'
 // from your spending. Every saving and suggestion is an estimate and says so.
 
 const supabase = createClient()
-interface Saving { id: string; kind: SavingKind; amount: number; note: string | null; saved_on: string; estimated: boolean }
+interface Saving { id: string; kind: SavingKind; amount: number; note: string | null; saved_on: string; estimated: boolean; source?: 'manual' | 'deal' | 'auto' }
+interface Review {
+  headline: string; summary: string; tries: { title: string; detail: string }[]
+  numbers: { month: string; kinds: { kind: SpendKind; total: number; usual: number | null; top: { store: string; total: number }[] }[]; saved: number; spotted: number }
+}
+const monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-NZ', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const prevMonth = () => { const d = new Date(`${todayNZ().slice(0, 7)}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7) }
 const KIND_LABEL: Record<SavingKind, string> = { grocery: 'Groceries', fuel: 'Fuel', clothing: 'Clothing', loyalty: 'Loyalty', competition: 'Competitions', other: 'Other' }
 const SECTIONS: { kind: SpendKind; label: string; href: string; icon: typeof IconShoppingCart }[] = [
   { kind: 'grocery', label: 'Groceries', href: '/app/deals/groceries', icon: IconShoppingCart },
@@ -37,6 +44,21 @@ export default function DealsOverview() {
   const [won, setWon] = useState(0)
   const [logOpen, setLogOpen] = useState(false)
   const [entry, setEntry] = useState({ kind: 'grocery' as SavingKind, amount: '', note: '', exact: true })
+  const [review, setReview] = useState<{ month: string; review: Review } | null>(null)
+  const [reviewReady, setReviewReady] = useState(true) // false before deals_review_migration.sql
+  const [writing, setWriting] = useState(false)
+
+  async function loadReview() {
+    const { data, error } = await supabase.from('savings_reviews').select('month, review').order('month', { ascending: false }).limit(3)
+    if (error) { setReviewReady(false); return }
+    const r = ((data ?? []) as any[]).find(x => !x.review?.empty)
+    setReview(r ? { month: r.month, review: r.review } : null)
+  }
+  async function writeReview() {
+    setWriting(true)
+    try { await api.writeSavingsReview(prevMonth()); await loadReview(); await load() } catch (e: any) { toast.error(e.message) }
+    setWriting(false)
+  }
 
   async function load() {
     const year = todayNZ().slice(0, 4)
@@ -63,7 +85,7 @@ export default function DealsOverview() {
     setJoined(((l.data ?? []) as any[]).map(x => x.program))
     setWon(((w.data ?? []) as any[]).reduce((t, x) => t + Number(x.won_value ?? 0), 0))
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { load(); loadReview() }, [])
 
   async function addSaving() {
     if (await logSaving(entry.kind, Number(entry.amount), entry.note.trim() || null, !entry.exact)) {
@@ -115,6 +137,50 @@ export default function DealsOverview() {
         <div className="card" style={{ padding: 20, marginBottom: 20 }}><p style={H2}>One database update needed</p><p style={{ ...SUB, marginTop: 6 }}>Run deals_local_migration.sql in the Supabase SQL Editor, then reload.</p></div>
       )}
 
+      {/* Monthly review */}
+      {reviewReady && !missing && (
+        <div className="card" style={{ padding: 20, marginBottom: 20, borderLeft: '3px solid var(--primary)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <p style={{ ...LABEL, display: 'flex', alignItems: 'center', gap: 5 }}><IconCalendarStats size={13} /> {review ? `${monthName(review.month)} review` : 'Monthly review'}</p>
+              {review ? <>
+                <p style={{ ...H2, marginTop: 4 }}>{review.review.headline}</p>
+                <p style={{ fontSize: 13, marginTop: 6, lineHeight: 1.55 }}>{review.review.summary}</p>
+              </> : <p style={{ ...SUB, marginTop: 4 }}>On the 1st of each month Fennec looks back at your groceries, fuel and clothing against your usual, the savings you made, and a few things to try.</p>}
+            </div>
+            {(!review || review.month !== prevMonth()) && (
+              <button onClick={writeReview} disabled={writing} style={BTN}>{writing ? <><LoadingSpinner size={12} /> Writing…</> : `Write ${monthName(prevMonth())}’s now`}</button>
+            )}
+          </div>
+          {review && (
+            <>
+              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>
+                {review.review.numbers.kinds.filter(k => k.total > 0 || (k.usual ?? 0) > 0).map(k => {
+                  const diff = k.usual ? k.total - k.usual : null
+                  return (
+                    <div key={k.kind}>
+                      <p style={{ ...LABEL, fontSize: 10 }}>{k.kind === 'grocery' ? 'Groceries' : k.kind === 'fuel' ? 'Fuel' : 'Clothing'}</p>
+                      <p style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: 16 }}>{nzd(k.total)}</p>
+                      {diff !== null && <p style={{ fontSize: 11, color: diff > 0 ? '#b77f00' : 'var(--green)' }}>{diff > 0 ? '▲' : '▼'} {nzd(Math.abs(diff))} vs usual</p>}
+                    </div>
+                  )
+                })}
+                {review.review.numbers.saved > 0 && <div><p style={{ ...LABEL, fontSize: 10 }}>Saved</p><p style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: 16, color: 'var(--green)' }}>≈ {nzd(review.review.numbers.saved)}</p></div>}
+              </div>
+              {review.review.tries.length > 0 && (
+                <div style={{ marginTop: 12 }}>
+                  <p style={{ ...SUB, fontWeight: 700 }}>To try this month</p>
+                  {review.review.tries.map((t, i) => (
+                    <p key={i} style={{ fontSize: 13, padding: '6px 0', borderTop: '1px solid var(--border)' }}><b>{t.title}.</b> <span style={{ color: 'var(--text2)' }}>{t.detail}</span></p>
+                  ))}
+                </div>
+              )}
+              <p style={{ ...SUB, fontSize: 11, marginTop: 8 }}>Written by AI from your monthly totals by store (not your transaction details). Savings are estimates; not financial advice.</p>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Savings found */}
       <div className="card" style={{ padding: 20, marginBottom: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
@@ -124,6 +190,7 @@ export default function DealsOverview() {
             <p style={{ ...SUB, fontSize: 11 }}>
               {Object.entries(byKind).map(([k, v]) => `${KIND_LABEL[k as SavingKind]} ${nzd(v)}`).join(' · ') || 'Nothing logged yet. Press “Used it” on a deal, or log a saving.'}
               {anyEstimated ? ' · includes estimates' : ''}
+              {(savings ?? []).some(s => s.source === 'auto') ? ' · ✦ spotted by Fennec from changes in where you shop' : ''}
             </p>
             {won > 0 && <p style={{ ...SUB, fontSize: 11 }}><IconGift size={11} style={{ verticalAlign: -1 }} /> Plus {nzd(won)} in competition prizes.</p>}
           </div>
@@ -146,7 +213,7 @@ export default function DealsOverview() {
             {savings.slice(0, 5).map(s => (
               <div key={s.id} style={{ display: 'flex', gap: 10, fontSize: 12, padding: '5px 0', borderTop: '1px solid var(--border)' }}>
                 <span style={{ width: 54, color: 'var(--text3)' }}>{niceDate(s.saved_on)}</span>
-                <span style={{ flex: 1 }}>{s.note ?? KIND_LABEL[s.kind]}</span>
+                <span style={{ flex: 1 }}>{s.source === 'auto' && <IconSparkles size={11} style={{ color: 'var(--primary)', verticalAlign: -1, marginRight: 4 }} />}{s.note ?? KIND_LABEL[s.kind]}</span>
                 <span style={{ fontFamily: 'DM Mono, monospace' }}>{s.estimated ? '≈ ' : ''}{nzd(Number(s.amount), true)}</span>
                 <button onClick={async () => { const { error } = await supabase.from('savings_log').delete().eq('id', s.id); if (error) toast.error(error.message); else load() }}
                   style={{ border: 'none', background: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 11 }} aria-label="Remove">Remove</button>

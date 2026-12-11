@@ -85,6 +85,7 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   competition_birthday: { icon: IconGift,         color: '#ec4899', group: 'money' },
   local_deals: { icon: IconGift,                  color: '#22c55e', group: 'money' },
   loyalty_expiry: { icon: IconGift,               color: '#f59e0b', group: 'money' },
+  savings_review: { icon: IconGift,               color: '#2c6e6a', group: 'money' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
 const MUTABLE = new Set(['stop_loss', 'take_profit', 'watchlist_signal', 'earnings_reminder'])

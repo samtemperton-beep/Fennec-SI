@@ -318,6 +318,8 @@ export const api = {
     apiFetch('/api/deals/competitions/freebies/search', { method: 'POST', body: JSON.stringify({}) }),
   scamCheck: (text: string): Promise<{ verdict: 'likely_scam' | 'suspicious' | 'looks_genuine' | 'unsure'; summary: string; signs: string[]; next_steps: string[] }> =>
     apiFetch('/api/deals/competitions/scam-check', { method: 'POST', body: JSON.stringify({ text }) }),
+  writeSavingsReview: (month?: string): Promise<unknown> =>
+    apiFetch('/api/deals/review', { method: 'POST', body: JSON.stringify({ month: month ?? null }) }),
   searchLocalDeals: (kind: 'grocery' | 'fuel' | 'clothing'): Promise<{ found: number }> =>
     apiFetch(`/api/deals/local/${kind}/search`, { method: 'POST', body: JSON.stringify({}) }),
   scanCompMail: (): Promise<{ address: string; senders: number; newSenders: number; maybeWon: number }> =>

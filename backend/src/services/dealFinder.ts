@@ -154,7 +154,7 @@ Up to 8 offers, cheapest first. Only include prices you actually saw in the sear
 const ASK_MODEL = 'claude-sonnet-5-5';
 const ASK_FALLBACK = 'claude-sonnet-4-6';
 
-async function ask(prompt: string): Promise<string> {
+export async function ask(prompt: string): Promise<string> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   const msg = await client.beta.messages.create({
     model: ASK_MODEL,

@@ -6,6 +6,7 @@ import { DealSearchError } from '../services/dealFinder';
 import { runWatchCheck, runCompetitionSearch, addCompetitionFromLink, runFreebieSearch, MANUAL_GAP_MS } from '../services/deals';
 import { checkScam } from '../services/dealFinder';
 import { runLocalDeals, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from '../services/localDeals';
+import { writeReview, previousMonth } from '../services/savingsReview';
 import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
@@ -120,6 +121,19 @@ router.post('/local/:kind/search', requireAuth, requireFeature('local_deals'), a
   if (!await checkAndIncrementUsage(req, res)) return;
   try { const r = await runLocalDeals(userId, kind); res.json({ found: r.found }); }
   catch (e: any) { failed(res, e, `${kind} search`); }
+});
+
+// ── POST /api/deals/review { month? } ── write a month's savings review now ──
+router.post('/review', requireAuth, requireFeature('local_deals'), async (req: any, res) => {
+  const userId: string = req.user.id;
+  const month = /^\d{4}-\d{2}$/.test(String(req.body?.month ?? '')) ? String(req.body.month) : previousMonth();
+  const { data: last } = await supabase.from('savings_reviews').select('created_at').eq('user_id', userId).eq('month', month).maybeSingle();
+  if (last?.created_at && Date.now() - Date.parse(last.created_at) < LOCAL_MANUAL_GAP_MS) {
+    return res.status(429).json({ error: `Written ${ago(last.created_at)}. It can be rewritten after 6 hours.` });
+  }
+  if (!await checkAndIncrementUsage(req, res)) return;
+  try { res.json(await writeReview(userId, month)); }
+  catch (e: any) { failed(res, e, 'savings review'); }
 });
 
 export default router;

@@ -20,8 +20,11 @@ export async function logSaving(kind: SavingKind, amount: number, note: string |
   if (!(amount > 0)) { toast.error('Enter how much you saved'); return false }
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  const { error } = await supabase.from('savings_log').insert({ user_id: user?.id, kind, amount: Math.round(amount * 100) / 100, note: note?.slice(0, 200) || null, estimated, deal_id: dealId ?? null })
+  const row = { user_id: user?.id, kind, amount: Math.round(amount * 100) / 100, note: note?.slice(0, 200) || null, estimated, deal_id: dealId ?? null }
+  // source comes with deals_review_migration.sql; before it, save without.
+  let { error } = await supabase.from('savings_log').insert({ ...row, source: dealId ? 'deal' : 'manual' })
+  if (error && /source/.test(error.message)) ({ error } = await supabase.from('savings_log').insert(row))
   if (error) { toast.error(/savings_log/.test(error.message) ? 'Run deals_local_migration.sql first.' : error.message); return false }
-  toast.success(`Saved ${nzd(amount, true)} added to your savings`)
+  toast.success(`${nzd(amount, true)} added to your savings`)
   return true
 }

@@ -1,6 +1,7 @@
 // Deals: which transactions are groceries, fuel or clothing, and at which store.
-// Worked out in the browser from the person's own transactions; nothing here
-// is sent anywhere.
+// On the Deals pages this runs in the browser on the person's own transactions.
+// The monthly savings review uses the server copy (backend/src/services/dealSpend.ts)
+// and sends only monthly totals by store to the AI. Keep STORES in step with it.
 
 export type SpendKind = 'grocery' | 'fuel' | 'clothing'
 

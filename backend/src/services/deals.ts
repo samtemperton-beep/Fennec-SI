@@ -6,6 +6,7 @@ import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
 import { scanCompMail, publicUrl } from './compMail';
 import { localDealsTick } from './localDeals';
+import { savingsReviewTick } from './savingsReview';
 
 // Saving what Big buys and Competitions find (deals_migration.sql), the
 // notifications that follow, and the weekly background searches.
@@ -459,6 +460,7 @@ export async function dealsTick() {
       notes += await birthdayReminders(id).catch(() => 0);
     }
     await localDealsTick();
+    await savingsReviewTick().catch(e => console.error('[deals] reviews failed:', e?.message ?? e));
     if (checked || searched || notes) console.log(`[deals] ${checked} price check(s), ${searched} competition search(es), ${notes} reminder(s)`);
   } catch (e: any) {
     console.error('[deals] run failed:', e?.message ?? e);
