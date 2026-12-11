@@ -312,6 +312,10 @@ export const api = {
     apiFetch(`/api/deals/${encodeURIComponent(watchId)}/check`, { method: 'POST', body: JSON.stringify({}) }),
   searchCompetitions: (): Promise<{ found: number }> =>
     apiFetch('/api/deals/competitions/search', { method: 'POST', body: JSON.stringify({}) }),
+  scanCompMail: (): Promise<{ address: string; senders: number; newSenders: number; maybeWon: number }> =>
+    apiFetch('/api/deals/competitions/mail-scan', { method: 'POST', body: JSON.stringify({}) }),
+  unsubscribeSender: (id: string): Promise<{ done: boolean; open: string | null }> =>
+    apiFetch(`/api/deals/competitions/senders/${encodeURIComponent(id)}/unsubscribe`, { method: 'POST', body: JSON.stringify({}) }),
 
   adminGetStats: () =>
     apiFetch('/api/admin/stats'),

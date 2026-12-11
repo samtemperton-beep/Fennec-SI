@@ -4,6 +4,7 @@ import ws from 'ws';
 import { requireAuth, requireFeature, checkAndIncrementUsage } from '../middleware/auth';
 import { DealSearchError } from '../services/dealFinder';
 import { runWatchCheck, runCompetitionSearch, MANUAL_GAP_MS } from '../services/deals';
+import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
 // rows straight through Supabase; these routes run the web searches, which
@@ -46,6 +47,30 @@ router.post('/competitions/search', requireAuth, requireFeature('competitions'),
   if (!await checkAndIncrementUsage(req, res)) return;
   try { res.json(await runCompetitionSearch(userId)); }
   catch (e: any) { failed(res, e, 'competition search'); }
+});
+
+// ── POST /api/deals/competitions/mail-scan ── who emails the +comps address ──
+router.post('/competitions/mail-scan', requireAuth, requireFeature('competitions'), async (req: any, res) => {
+  const userId: string = req.user.id;
+  const { data: p } = await supabase.from('competition_prefs').select('mail_scanned_at').eq('user_id', userId).maybeSingle();
+  if (p?.mail_scanned_at && Date.now() - Date.parse(p.mail_scanned_at) < 10 * 60_000) {
+    return res.status(429).json({ error: 'Checked a few minutes ago. Try again in 10 minutes.' });
+  }
+  try { res.json(await scanCompMail(userId)); }
+  catch (e: any) {
+    if (e instanceof CompMailError) return res.status(422).json({ error: e.message });
+    console.error('[deals] comps mail scan failed:', e?.message ?? e);
+    res.status(502).json({ error: e?.message?.startsWith('Gmail') ? e.message : "Couldn't read Gmail just now. Please try again." });
+  }
+});
+
+// ── POST /api/deals/competitions/senders/:id/unsubscribe ── one-click if offered
+router.post('/competitions/senders/:id/unsubscribe', requireAuth, requireFeature('competitions'), async (req: any, res) => {
+  try { res.json(await oneClickUnsubscribe(req.user.id, String(req.params.id))); }
+  catch (e: any) {
+    if (e instanceof CompMailError) return res.status(404).json({ error: e.message });
+    res.status(502).json({ error: "Couldn't unsubscribe just now." });
+  }
 });
 
 export default router;

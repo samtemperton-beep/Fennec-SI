@@ -7,10 +7,14 @@ import { IconGift, IconSearch, IconExternalLink, IconBookmark, IconCheck, IconX,
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
+import { EntryDetailsCard } from '@/components/competitions/EntryDetailsCard'
+import { CompEmailsCard } from '@/components/competitions/CompEmailsCard'
 
 // Finance → Competitions (deals_migration.sql). What someone likes, and the NZ
 // competitions Fennec finds for them each week, scored for whether they're
 // worth entering. Saved ones get a reminder two days before they close.
+// Entry details fill forms through a bookmark, and promoter emails to the
+// +comps address can be unsubscribed after the draw (competition_entry_migration.sql).
 
 const supabase = createClient()
 const money = (n: number) => n.toLocaleString('en-NZ', { style: 'currency', currency: 'NZD', maximumFractionDigits: 0 })
@@ -28,6 +32,7 @@ interface Comp {
   id: string; title: string; host: string | null; prize: string | null; prize_value: number | null; closes_on: string | null; url: string
   entry_method: 'form' | 'social' | 'purchase' | 'skill' | 'other' | null; purchase_required: boolean | null
   worth_score: number | null; why: string | null; status: 'new' | 'saved' | 'entered' | 'skipped'; found_at: string
+  draw_on?: string | null; entered_on?: string | null
 }
 type Tab = 'new' | 'saved' | 'entered'
 
@@ -47,6 +52,7 @@ export default function CompetitionsPage() {
   const [editingPrefs, setEditingPrefs] = useState(false)
   const [saving, setSaving] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [me, setMe] = useState<{ address: string | null; name: string }>({ address: null, name: '' })
 
   async function load() {
     const [p, c] = await Promise.all([
@@ -102,17 +108,30 @@ export default function CompetitionsPage() {
   }
 
   async function setStatus(c: Comp, status: Comp['status']) {
-    const { error } = await supabase.from('competitions').update({ status }).eq('id', c.id)
+    // entered_on comes with competition_entry_migration.sql; before it, just the status.
+    const patch: Partial<Comp> = status === 'entered' ? { status, entered_on: todayNZ() } : { status }
+    let { error } = await supabase.from('competitions').update(patch).eq('id', c.id)
+    if (error && /entered_on/.test(error.message)) ({ error } = await supabase.from('competitions').update({ status }).eq('id', c.id))
     if (error) { toast.error(error.message); return }
-    setComps(cs => cs.map(x => x.id === c.id ? { ...x, status } : x))
+    setComps(cs => cs.map(x => x.id === c.id ? { ...x, ...patch } : x))
+  }
+
+  async function setDraw(c: Comp, draw_on: string | null) {
+    const { error } = await supabase.from('competitions').update({ draw_on }).eq('id', c.id)
+    if (error) { toast.error(/draw_on/.test(error.message) ? 'Run competition_entry_migration.sql first.' : error.message); return }
+    setComps(cs => cs.map(x => x.id === c.id ? { ...x, draw_on } : x))
   }
 
   const today = todayNZ()
   const open = useMemo(() => comps.filter(c => !c.closes_on || c.closes_on >= today), [comps, today])
-  const shown = open.filter(c => c.status === tab).sort((a, b) => tab === 'new'
+  // Entered ones stay listed after they close, until a month after the draw.
+  const drawOf = (c: Comp) => c.draw_on ?? (c.closes_on ? new Date(Date.parse(`${c.closes_on}T12:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10) : null)
+  const monthAgo = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10)
+  const enteredList = comps.filter(c => c.status === 'entered' && (!drawOf(c) || drawOf(c)! >= monthAgo))
+  const shown = (tab === 'entered' ? enteredList : open.filter(c => c.status === tab)).sort((a, b) => tab === 'new'
     ? (b.worth_score ?? 0) - (a.worth_score ?? 0)
     : (a.closes_on ?? '9999').localeCompare(b.closes_on ?? '9999'))
-  const count = (t: Tab) => open.filter(c => c.status === t).length
+  const count = (t: Tab) => t === 'entered' ? enteredList.length : open.filter(c => c.status === t).length
 
   if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><LoadingSpinner size={28} /></div>
 
@@ -196,6 +215,8 @@ export default function CompetitionsPage() {
             )}
           </div>
 
+          <EntryDetailsCard onLoaded={setMe} />
+
           <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
             {(['new', 'saved', 'entered'] as Tab[]).map(t => (
               <button key={t} onClick={() => setTab(t)} className={`topnav-pill ${tab === t ? 'active' : ''}`}>
@@ -214,9 +235,11 @@ export default function CompetitionsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2" style={{ gap: 14 }}>
-              {shown.map(c => <CompCard key={c.id} c={c} onStatus={s => setStatus(c, s)} />)}
+              {shown.map(c => <CompCard key={c.id} c={c} onStatus={s => setStatus(c, s)} onDraw={d => setDraw(c, d)} />)}
             </div>
           )}
+
+          <CompEmailsCard address={me.address} myName={me.name} />
 
           <p style={{ ...SUB, fontSize: 11, marginTop: 18 }}>
             Fennec finds these on the web; it doesn't run them. Read the terms before entering, and never pay a fee or give bank or card details to claim a prize.
@@ -227,7 +250,7 @@ export default function CompetitionsPage() {
   )
 }
 
-function CompCard({ c, onStatus }: { c: Comp; onStatus: (s: Comp['status']) => void }) {
+function CompCard({ c, onStatus, onDraw }: { c: Comp; onStatus: (s: Comp['status']) => void; onDraw: (d: string | null) => void }) {
   const left = c.closes_on ? daysUntil(c.closes_on) : null
   const score = c.worth_score ?? 0
   const scoreColor = score >= 8 ? 'var(--green)' : score >= 5 ? 'var(--primary)' : 'var(--text2)'
@@ -245,10 +268,17 @@ function CompCard({ c, onStatus }: { c: Comp; onStatus: (s: Comp['status']) => v
       {c.prize && <p style={{ fontSize: 13 }}>🎁 {c.prize}{c.prize_value ? <span style={{ color: 'var(--text2)' }}> (about {money(c.prize_value)})</span> : null}</p>}
       {c.why && <p style={{ ...SUB }}>{c.why}</p>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
-        {left !== null && <span style={{ padding: '2px 7px', borderRadius: 6, background: left <= 2 ? 'rgba(245,158,11,0.15)' : 'var(--surface2)', color: left <= 2 ? '#b77f00' : 'var(--text2)' }}>
-          {left === 0 ? 'Closes today' : left === 1 ? 'Closes tomorrow' : `Closes in ${left} days`}</span>}
+        {left !== null && <span style={{ padding: '2px 7px', borderRadius: 6, background: left >= 0 && left <= 2 ? 'rgba(245,158,11,0.15)' : 'var(--surface2)', color: left >= 0 && left <= 2 ? '#b77f00' : 'var(--text2)' }}>
+          {left < 0 ? 'Closed' : left === 0 ? 'Closes today' : left === 1 ? 'Closes tomorrow' : `Closes in ${left} days`}</span>}
         {c.entry_method && <span style={{ padding: '2px 7px', borderRadius: 6, background: 'var(--surface2)', color: 'var(--text2)' }}>{METHOD[c.entry_method]}</span>}
       </div>
+      {c.status === 'entered' && (
+        <label style={{ ...SUB, fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
+          Draw date
+          <input type="date" value={c.draw_on ?? ''} onChange={e => onDraw(e.target.value || null)} style={{ ...inp, width: 'auto', padding: '3px 6px', fontSize: 12 }} />
+          {!c.draw_on && <span>(from the terms; otherwise taken as 2 weeks after closing)</span>}
+        </label>
+      )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
         <a href={c.url} target="_blank" rel="noopener noreferrer nofollow" style={{ ...PRIMARY, textDecoration: 'none' }}>Open <IconExternalLink size={12} /></a>
         {c.status !== 'saved' && c.status !== 'entered' && <button onClick={() => onStatus('saved')} style={BTN}><IconBookmark size={12} /> Save</button>}

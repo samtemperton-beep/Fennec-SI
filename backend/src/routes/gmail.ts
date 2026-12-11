@@ -159,7 +159,7 @@ export async function revokeGmail(userId: string) {
 }
 
 // ── Helper: get a valid access token ─────────────────────────────────────────
-async function getAccessToken(userId: string): Promise<string> {
+export async function getAccessToken(userId: string): Promise<string> {
   const { data } = await supabase.from('gmail_tokens').select('*').eq('user_id', userId).single();
   if (!data) throw new Error('Gmail not connected');
 

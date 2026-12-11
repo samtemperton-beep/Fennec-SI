@@ -4,6 +4,7 @@ import { checkPrices, findCompetitions, DealSearchError } from './dealFinder';
 import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
+import { scanCompMail } from './compMail';
 
 // Saving what Big buys and Competitions find (deals_migration.sql), the
 // notifications that follow, and the weekly background searches.
@@ -130,6 +131,28 @@ async function closingReminders(userId: string) {
   return made;
 }
 
+/** After a competition's draw: a nudge to unsubscribe from the promoter (once per competition). */
+async function drawReminders(userId: string) {
+  const today = nzNow().date;
+  const { data } = await supabase.from('competition_senders').select('competition_id, competitions(id, title, closes_on, draw_on)')
+    .eq('user_id', userId).eq('status', 'active').not('competition_id', 'is', null);
+  let made = 0;
+  const seen = new Set<string>();
+  for (const r of (data ?? []) as any[]) {
+    const c = r.competitions;
+    if (!c || seen.has(c.id)) continue;
+    seen.add(c.id);
+    const drawn = c.draw_on ?? (c.closes_on ? addDays(c.closes_on, 14) : null);
+    if (!drawn || drawn > today || drawn < addDays(today, -30)) continue;
+    if (await notify(userId, {
+      type: 'competition_drawn', key: `comp-drawn:${c.id}`, link: '/app/finance/competitions',
+      title: `${c.title} has been drawn`,
+      body: "If you haven't heard you've won, unsubscribe from the promoter's emails on Competitions.",
+    })) made++;
+  }
+  return made;
+}
+
 // ── Background ──────────────────────────────────────────────────────────────
 // Every hour: big buys not checked for a week get checked, and people whose
 // competitions weren't searched for a week get a new search. A few per run,
@@ -195,6 +218,20 @@ export async function dealsTick() {
     for (const id of new Set((c2 ?? []).map(r => r.user_id as string))) {
       if (!(await prefsFor(id)).competition_alerts) continue;
       notes += await closingReminders(id).catch(() => 0);
+    }
+
+    // Competitions mail: weekly header read for people with Gmail connected
+    // and something entered, then draw nudges. Quiet before the migration.
+    const { data: mailers } = await supabase.from('competition_prefs').select('user_id').or(`mail_scanned_at.is.null,mail_scanned_at.lt.${weekAgo}`).limit(PER_RUN * 3);
+    const { data: gm } = await supabase.from('gmail_tokens').select('user_id').in('user_id', (mailers ?? []).map(m => m.user_id));
+    const { data: ent } = await supabase.from('competitions').select('user_id').eq('status', 'entered').in('user_id', (gm ?? []).map(g => g.user_id));
+    for (const id of [...new Set((ent ?? []).map(e => e.user_id as string))].filter(can.comps).slice(0, PER_RUN)) {
+      try { await scanCompMail(id); } catch (e: any) { console.error(`[deals] comps mail ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+    }
+    const { data: s2 } = await supabase.from('competition_senders').select('user_id').eq('status', 'active').not('competition_id', 'is', null);
+    for (const id of new Set((s2 ?? []).map(r => r.user_id as string))) {
+      if (!can.comps(id) || !(await prefsFor(id)).competition_alerts) continue;
+      notes += await drawReminders(id).catch(() => 0);
     }
     if (checked || searched || notes) console.log(`[deals] ${checked} price check(s), ${searched} competition search(es), ${notes} reminder(s)`);
   } catch (e: any) {
