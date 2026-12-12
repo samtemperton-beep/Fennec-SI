@@ -10,6 +10,7 @@ import { STORE_NAMES } from '@/lib/dealSpend'
 import { useDealSpend } from './useDealSpend'
 import { usePrices, FuelBenchmark, FoodBenchmark, FuelReports, NearbySupermarkets } from './PriceBenchmarks'
 import { ShareDealForm, type SharePrefill } from './CommunityDeals'
+import { AddressInput } from '@/components/shared/AddressInput'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving } from './shared'
 
 // Deals → Groceries, Fuel and Clothing (deals_local_migration.sql): what to
@@ -200,7 +201,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
         ) : (
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5, maxWidth: 360 }}><span style={LABEL}>Your town or suburb</span>
-              <input value={p.area ?? ''} maxLength={80} onChange={e => setP(x => ({ ...x, area: e.target.value }))} placeholder="e.g. Mount Maunganui, Tauranga" style={inp} /></label>
+              <AddressInput kind="suburb" value={p.area ?? ''} maxLength={80} onChange={v => setP(x => ({ ...x, area: v }))} onPick={a => setP(x => ({ ...x, area: a.full.slice(0, 80) }))} placeholder="e.g. Mount Maunganui, Tauranga" style={inp} /></label>
 
             <div>
               <span style={LABEL}>{kind === 'grocery' ? 'Your supermarkets' : kind === 'fuel' ? 'Where you usually fill up' : 'Stores you like'}</span>

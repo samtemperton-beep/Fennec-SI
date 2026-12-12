@@ -7,6 +7,7 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { IconPlus, IconX, IconPrinter, IconEdit, IconTrash, IconCheck, IconFileInvoice, IconChevronDown } from '@tabler/icons-react'
 import { toast } from 'sonner'
 import { api, type PrivateField } from '@/lib/api'
+import { AddressFinder } from '@/components/shared/AddressInput'
 
 const supabase = createClient()
 const currency = (n: number) => new Intl.NumberFormat('en-NZ', { style: 'currency', currency: 'NZD' }).format(n)
@@ -309,6 +310,7 @@ function InvoiceModal({ invoice, settings, allInvoices, onClose, onSaved }: {
             </div>
             <div>
               <label style={{ ...labelStyle, fontSize: 10 }}>Address</label>
+              <div style={{ marginBottom: 6 }}><AddressFinder onPick={lines => setForm(f => ({ ...f, client_address: lines }))} style={inputStyle} /></div>
               <textarea value={form.client_address} onChange={e => setForm(f => ({ ...f, client_address: e.target.value }))} placeholder="123 Main St, Auckland" rows={2}
                 style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }} />
             </div>
@@ -464,7 +466,7 @@ function SettingsModal({ settings, hints, onClose, onSaved }: { settings: BizSet
             <div><label style={labelStyle}>Business Name</label><input value={form.business_name} onChange={e => setForm(f => ({ ...f, business_name: e.target.value }))} style={inputStyle} /></div>
             <div><label style={labelStyle}>Email</label><input value={form.business_email} onChange={e => setForm(f => ({ ...f, business_email: e.target.value }))} style={inputStyle} /></div>
           </div>
-          <div><label style={labelStyle}>Address</label><textarea value={form.business_address} onChange={e => setForm(f => ({ ...f, business_address: e.target.value }))} rows={2} style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} /></div>
+          <div><label style={labelStyle}>Address</label><div style={{ marginBottom: 6 }}><AddressFinder onPick={lines => setForm(f => ({ ...f, business_address: lines }))} style={inputStyle} /></div><textarea value={form.business_address} onChange={e => setForm(f => ({ ...f, business_address: e.target.value }))} rows={2} style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} /></div>
           <div className="m-stack" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div><label style={labelStyle}>Phone</label><input value={form.business_phone} onChange={e => setForm(f => ({ ...f, business_phone: e.target.value }))} style={inputStyle} /></div>
             <div><label style={labelStyle}>Bank Account</label><input value={form.bank_account} onChange={e => setId('bank_account', e.target.value)} placeholder={idPlaceholder('bank_account', '12-3456-7890123-00')} autoComplete="off" style={inputStyle} /></div>

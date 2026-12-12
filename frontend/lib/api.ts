@@ -25,6 +25,12 @@ async function apiFetch(path: string, options: RequestInit = {}) {
   return res.json()
 }
 
+/** An address picked from the suggestions (backend/src/services/addressLookup.ts). Postcode only from Google. */
+export interface AddressParts {
+  full: string; street: string | null; suburb: string | null; town: string | null
+  region: string | null; postcode: string | null; lat: number | null; lon: number | null
+}
+
 // All values NZD. Mirrors backend/src/services/networth.ts.
 export interface NetWorthBreakdown {
   total: number
@@ -318,6 +324,10 @@ export const api = {
     apiFetch('/api/deals/competitions/freebies/search', { method: 'POST', body: JSON.stringify({}) }),
   scamCheck: (text: string): Promise<{ verdict: 'likely_scam' | 'suspicious' | 'looks_genuine' | 'unsure'; summary: string; signs: string[]; next_steps: string[] }> =>
     apiFetch('/api/deals/competitions/scam-check', { method: 'POST', body: JSON.stringify({ text }) }),
+  addressSuggest: (q: string, kind: 'address' | 'suburb', session: string): Promise<{ suggestions: { id: string; label: string; parts: AddressParts | null }[] }> =>
+    apiFetch(`/api/address/suggest?${new URLSearchParams({ q, kind, session })}`),
+  addressDetails: (id: string, session: string): Promise<AddressParts> =>
+    apiFetch(`/api/address/details?${new URLSearchParams({ id, session })}`),
   dealPrices: (): Promise<unknown> =>
     apiFetch('/api/deals/prices'),
   reportFuel: (r: { place_id: string | null; station: string; fuel_type: string; price: number; show_name?: boolean }): Promise<{ id: string; station: string; price: number; fuel_type: string }> =>

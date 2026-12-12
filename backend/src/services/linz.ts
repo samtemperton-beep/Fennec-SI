@@ -267,3 +267,60 @@ export async function locateSuburb(area: string, key: string): Promise<{ label: 
     lon: Math.round((lon > 180 ? lon - 360 : lon) * 1e5) / 1e5,
   };
 }
+
+// ── Address suggestions as people type (addressLookup.ts) ───────────────────
+
+export interface LinzAddress { full: string; street: string; suburb: string | null; town: string | null; territorial_authority: string | null; lat: number | null; lon: number | null }
+
+/** Addresses that start like what's typed ("12 Smith St, Pons"). Needs a street number to start. */
+export async function suggestAddresses(typed: string, key: string, limit = 8): Promise<LinzAddress[]> {
+  const [first, ...rest] = typed.split(',').map(s => plain(s)).filter(Boolean);
+  const m = first?.match(/^(?:(?:unit|flat|apt)\s*)?(?:(\d+[a-z]?)\s*\/\s*)?(\d+)\s*([a-z])?\s+(.+)$/i);
+  if (!m) return [];
+  const [, unit, num, suffix, roadRaw] = m;
+  // "Smith St" → "Smith" plus a road type that may still be half typed, so match the start.
+  const words = roadRaw.split(' ');
+  const last = words[words.length - 1].toLowerCase();
+  const road = words.length > 1 && (ROAD_TYPES[last] || Object.values(ROAD_TYPES).some(t => t.toLowerCase().startsWith(last)))
+    ? `${words.slice(0, -1).join(' ')} ${ROAD_TYPES[last] ?? last}` : roadRaw;
+  const where = rest.length ? ` AND (suburb_locality_ascii ILIKE '${cql(rest[0])}%' OR town_city_ascii ILIKE '${cql(rest[0])}%')` : '';
+  const features = await getFeatures(key, {
+    typeNames: 'layer-123113', count: String(limit * 3),
+    propertyName: 'full_address,unit,address_number,address_number_suffix,full_road_name,suburb_locality,town_city,territorial_authority,shape',
+    cql_filter: `address_number = ${Number(num)} AND full_road_name_ascii ILIKE '${cql(road)}%'${where}`,
+  });
+  const wantUnit = (unit ?? '').toLowerCase(), wantSuffix = (suffix ?? '').toLowerCase();
+  return features
+    .map(f => ({ p: f.properties ?? {}, pt: latLon(f.geometry?.coordinates) }))
+    // The exact unit or letter first, then plain numbers.
+    .sort((a, b) => {
+      const s = (x: any) => (String(x.unit ?? '').toLowerCase() === wantUnit ? 0 : 2) + (String(x.address_number_suffix ?? '').toLowerCase() === wantSuffix ? 0 : 1);
+      return s(a.p) - s(b.p);
+    })
+    .slice(0, limit)
+    .map(({ p, pt }) => ({
+      full: String(p.full_address ?? ''),
+      street: String(p.full_address ?? '').split(',')[0].trim(),
+      suburb: p.suburb_locality ?? null, town: p.town_city ?? null, territorial_authority: p.territorial_authority ?? null,
+      lat: pt ? pt[0] : null, lon: pt ? pt[1] : null,
+    }));
+}
+
+/** Suburbs and towns that start like what's typed ("Mount Maun"). */
+export async function suggestSuburbs(typed: string, key: string, limit = 8) {
+  const name = cql(plain(typed.split(',')[0] ?? ''));
+  if (name.length < 2) return [];
+  const features = await getFeatures(key, {
+    typeNames: 'layer-113764', count: String(limit * 3),
+    propertyName: 'name,major_name,territorial_authority,population_estimate',
+    cql_filter: `name_ascii ILIKE '${name}%' OR major_name_ascii ILIKE '${name}%'`,
+  });
+  const seen = new Set<string>();
+  return features.map(f => f.properties ?? {})
+    // Places whose own name matches first (a town itself before its suburbs), then the biggest.
+    .sort((a, b) => (String(a.name ?? '').toLowerCase().startsWith(name.toLowerCase()) ? 0 : 1) - (String(b.name ?? '').toLowerCase().startsWith(name.toLowerCase()) ? 0 : 1)
+      || (b.population_estimate ?? 0) - (a.population_estimate ?? 0))
+    .map(p => ({ suburb: String(p.name ?? ''), town: p.major_name && p.major_name !== p.name ? String(p.major_name) : null, territorial_authority: p.territorial_authority ?? null }))
+    .filter(s => { const k = `${s.suburb}|${s.town}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, limit);
+}

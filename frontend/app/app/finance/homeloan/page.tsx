@@ -10,6 +10,7 @@ import { RatesNoticeUpload, type RatesNoticeValues } from '@/components/finance/
 import { detectRepayment, summariseInterest, projectPayoff, scheduledMonthly, type LoanTx } from '@/lib/homeloan'
 import { api } from '@/lib/api'
 import { Secret } from '@/components/shared/Secret'
+import { AddressInput } from '@/components/shared/AddressInput'
 import { SubTabs, PROPERTY_TABS } from '@/components/shared/SubTabs'
 
 const supabase = createClient()
@@ -349,11 +350,11 @@ export default function HomeLoanPage() {
                   </button>
                 )}
               </label>
-              <input
+              <AddressInput
                 value={draft.address}
-                onChange={e => { setAddressEdited(true); setDraft(d => ({ ...d, address: e.target.value })) }}
+                onChange={v => { setAddressEdited(true); setDraft(d => ({ ...d, address: v })) }}
+                onPick={a => { setAddressEdited(true); setDraft(d => ({ ...d, address: a.full })) }}
                 placeholder={addressHint && !addressEdited ? `Saved (${addressHint}). Type to replace.` : '12 Smith Street, Ponsonby'}
-                autoComplete="off"
                 style={{ width: '100%', padding: '10px 12px', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', fontSize: 13, outline: 'none', boxSizing: 'border-box' }}
               />
               <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>Stored encrypted.</p>

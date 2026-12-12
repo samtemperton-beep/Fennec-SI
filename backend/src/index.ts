@@ -27,6 +27,7 @@ import { countServerErrors, startNightlyHealthCheck } from './services/healthChe
 import networthRouter from './routes/networth';
 import privateRouter, { encryptLegacyOnStartup } from './routes/private';
 import dealsRouter from './routes/deals';
+import addressRouter from './routes/address';
 import { startDealJobs } from './services/deals';
 
 dotenv.config();
@@ -76,6 +77,7 @@ app.use('/api/partner', partnerRouter);
 app.use('/api/feedback', feedbackRouter);
 app.use('/api/private', privateRouter);
 app.use('/api/deals', dealsRouter);
+app.use('/api/address', addressRouter);
 // Public: the FAQ page reads the same list the Fennec chat knows.
 app.get('/api/faq', (_req, res) => res.json(FAQ));
 

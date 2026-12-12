@@ -7,6 +7,7 @@ import { IconCopy, IconBookmarkPlus, IconMail } from '@tabler/icons-react'
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { makeBookmarklet, type EntryDetails } from './fillBookmarklet'
+import { AddressInput } from '@/components/shared/AddressInput'
 
 // Competitions → Your entry details: saved once, then put into entry forms by
 // the "Fennec fill" bookmark, or copied field by field. Entries use the
@@ -162,8 +163,13 @@ export function EntryDetailsCard({ onLoaded }: { onLoaded?: (x: { address: strin
             {FIELDS.map(f => (
               <label key={f.k} className={f.span ? 'md:col-span-2' : ''} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <span style={LABEL}>{f.label}</span>
-                <input type={f.type ?? 'text'} maxLength={f.max} value={d[f.k] ?? ''} onChange={e => setD(x => ({ ...x, [f.k]: e.target.value }))} style={inp}
-                  autoComplete={f.k === 'email' ? 'off' : undefined} />
+                {f.k === 'street' ? (
+                  <AddressInput value={d.street ?? ''} maxLength={f.max} onChange={v => setD(x => ({ ...x, street: v }))} placeholder="Start typing, e.g. 12 Smith St" style={inp}
+                    onPick={a => setD(x => ({ ...x, street: a.street ?? a.full, suburb: a.suburb ?? x.suburb, city: a.town ?? x.city, region: a.region ?? x.region, postcode: a.postcode ?? x.postcode }))} />
+                ) : (
+                  <input type={f.type ?? 'text'} maxLength={f.max} value={d[f.k] ?? ''} onChange={e => setD(x => ({ ...x, [f.k]: e.target.value }))} style={inp}
+                    autoComplete={f.k === 'email' ? 'off' : undefined} />
+                )}
               </label>
             ))}
           </div>
