@@ -11,6 +11,7 @@ import { PostCard } from '@/components/community/PostCard'
 import { PostComposer } from '@/components/community/PostComposer'
 import { ReportDialog } from '@/components/community/ReportDialog'
 import { PersonCard } from '@/components/community/PersonCard'
+import { CommunityDeals } from '@/components/deals/CommunityDeals'
 import { Avatar } from '@/components/shared/Avatar'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { POST_TYPES, PAGE_SIZE, NOT_ADVICE, type Post, type People } from '@/lib/community'
@@ -74,6 +75,7 @@ export default function CommunityPage() {
 
   // The feed, again whenever the filter changes.
   useEffect(() => {
+    if (filter === 'deals') return // shared deals load in their own component
     let live = true
     setLoading(true)
     fetchPosts(filter, 0).then(ps => {
@@ -199,9 +201,15 @@ export default function CommunityPage() {
         <div className="flex gap-2 mb-4 flex-wrap">
           <button onClick={() => setFilter('all')} style={chip(filter === 'all')}>All</button>
           {POST_TYPES.map(t => <button key={t.id} onClick={() => setFilter(t.id)} style={chip(filter === t.id)}>{t.filter}</button>)}
+          <button onClick={() => setFilter('deals')} style={chip(filter === 'deals')}>Deals near you</button>
         </div>
 
-        {loading ? (
+        {filter === 'deals' ? (
+          <>
+            <p style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10 }}>Deals Fennec users shared near you. Also on <Link href="/app/deals/community" style={{ color: 'var(--primary)' }}>Deals → Community</Link>.</p>
+            <CommunityDeals compact />
+          </>
+        ) : loading ? (
           <div className="flex justify-center py-12"><LoadingSpinner size={32} /></div>
         ) : shown.length === 0 ? (
           <div className="card text-center py-12">

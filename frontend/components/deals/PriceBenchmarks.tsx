@@ -17,7 +17,7 @@ type FuelKey = '91' | '95' | 'diesel'
 type FuelPrices = Partial<Record<FuelKey, number>>
 export interface FoodItem { name: string; price: number; year_ago: number | null; usual?: number | null; history?: number[] }
 export interface Place { id: string; name: string | null; brand: string | null; street: string | null; suburb: string | null; km?: number }
-export interface FuelReport { id: string; station: string; fuel_type: '91' | '95' | '98' | 'diesel'; price: number; reported_at: string; km: number; mine: boolean }
+export interface FuelReport { id: string; station: string; fuel_type: '91' | '95' | '98' | 'diesel'; price: number; reported_at: string; km: number; mine: boolean; by?: string | null }
 export interface Prices {
   fuel: { week_ending: string; prices: FuelPrices; previous: FuelPrices; history?: { week: string; prices: FuelPrices }[] } | null
   food: { period: string; items: FoodItem[] } | null
@@ -227,6 +227,7 @@ export function FuelReports({ prices, fuelType, areaAverage, onChange }: {
   const [type, setType] = useState(fuelType)
   const [price, setPrice] = useState('')
   const [litres, setLitres] = useState('')
+  const [showName, setShowName] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => setType(fuelType), [fuelType])
   if (!prices) return null
@@ -239,8 +240,8 @@ export function FuelReports({ prices, fuelType, areaAverage, onChange }: {
     const name = placeId ? placeLabel(stations.find(s => s.id === placeId)!) : station.trim()
     setBusy(true)
     try {
-      const r = await api.reportFuel({ place_id: placeId || null, station: name, fuel_type: type, price: pr })
-      toast.success(`Thanks! ${r.station} at $${r.price.toFixed(2)} is shared with Fennec users nearby`)
+      const r = await api.reportFuel({ place_id: placeId || null, station: name, fuel_type: type, price: pr, show_name: showName })
+      toast.success(`Thanks! ${r.station} at ${r.price.toFixed(2)} is shared with Fennec users nearby. +5 points`)
       const l = Number(litres)
       if (l > 0 && ref && ref > pr) await logSaving('fuel', (ref - pr) * l, `${l} L at ${r.station}, $${pr.toFixed(2)}/L`, true)
       setPrice(''); setLitres(''); setOpen(false); onChange()
@@ -258,7 +259,7 @@ export function FuelReports({ prices, fuelType, areaAverage, onChange }: {
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 200 }}>
           <p style={H2}>Seen by Fennec users near you</p>
-          <p style={SUB}>Prices people saw in the last 3 days within 10 km. Only the station, price and time are shared, never who.</p>
+          <p style={SUB}>Prices people saw in the last 3 days within 10 km. Only the station, price and time are shared, and your username only if you choose. Each one earns you points.</p>
         </div>
         {!open && <button onClick={() => setOpen(true)} style={PRIMARY}>Share a price you saw</button>}
       </div>
@@ -294,6 +295,9 @@ export function FuelReports({ prices, fuelType, areaAverage, onChange }: {
                 : <>That’s not under {areaAverage ? 'the typical price near you' : 'the NZ average'} ({nzd(ref, true)}/L), so no saving is added.</>}
             </p>
           )}
+          <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' }}>
+            <input type="checkbox" checked={showName} onChange={e => setShowName(e.target.checked)} /> Show my username (counts towards the local leaderboard)
+          </label>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={send} disabled={busy || !(Number(price) > 0) || (!placeId && station.trim().length < 2)} style={PRIMARY}>Share</button>
             <button onClick={() => setOpen(false)} style={BTN}>Cancel</button>
@@ -312,7 +316,7 @@ export function FuelReports({ prices, fuelType, areaAverage, onChange }: {
               <div key={r.id} style={{ display: 'flex', gap: 10, padding: '6px 0', borderTop: i ? '1px solid var(--border)' : 'none', fontSize: 13, alignItems: 'baseline', flexWrap: 'wrap', opacity: r.fuel_type === fuelType ? 1 : 0.7 }}>
                 <span style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, width: 64 }}>${r.price.toFixed(2)}</span>
                 <span style={{ width: 52, ...SUB }}>{r.fuel_type === 'diesel' ? 'Diesel' : r.fuel_type}</span>
-                <span style={{ flex: 1, minWidth: 160 }}>{r.station}<span style={SUB}> · {r.km} km · {ago(r.reported_at)}{r.mine ? ' · yours' : ''}</span></span>
+                <span style={{ flex: 1, minWidth: 160 }}>{r.station}<span style={SUB}> · {r.km} km · {ago(r.reported_at)}{r.mine ? ' · yours' : r.by ? ` · ${r.by}` : ''}</span></span>
                 {n && r.price <= n - 0.05 && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--green)' }}>▼ {Math.round((n - r.price) * 100)}c under NZ avg</span>}
                 {r.mine && <button onClick={() => remove(r.id)} title="Remove your report" aria-label="Remove your report" style={{ ...BTN, padding: '3px 6px', color: 'var(--text2)' }}><IconTrash size={12} /></button>}
               </div>

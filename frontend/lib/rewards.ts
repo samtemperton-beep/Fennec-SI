@@ -20,6 +20,10 @@ export const BADGES: Badge[] = [
   { id: 'goal_reached', name: 'Goal Getter',     icon: '🎯', points: 150, how: 'Reach a savings goal' },
   { id: 'sorted_100',   name: 'Tidy Books',      icon: '🧹', points: 30,  how: 'Have 100 transactions in categories' },
   { id: 'saved_1000',   name: 'First $1k Saved', icon: '💰', points: 100, how: 'Save $1,000 across your goals' },
+  { id: 'deal_first',   name: 'Deal Spotter',    icon: '🏷️', points: 20,  how: 'Share a deal with Fennec users near you (Deals → Community)' },
+  { id: 'deal_10',      name: 'Bargain Hunter',  icon: '🛒', points: 75,  how: 'Share 10 deals' },
+  { id: 'fuel_10',      name: 'Fuel Scout',      icon: '⛽', points: 50,  how: 'Share 10 fuel prices you saw' },
+  { id: 'helped_100',   name: 'Community Saver', icon: '🤝', points: 100, how: 'Your shared deals help others save $100' },
 ]
 export const badgeById = (id: string) => BADGES.find(b => b.id === id)
 
@@ -48,6 +52,10 @@ export const REWARD_LABEL: Record<string, string> = {
   month_under: 'Month under budget',
   pledge_week: 'Pledge kept all week',
   badge: 'Badge',
+  deal_share: 'Shared a deal',
+  price_report: 'Shared a fuel price',
+  deal_confirm: 'Checked a shared deal',
+  helped_save: 'Your deal helped someone save',
 }
 
 // ── Dates ──────────────────────────────────────────────────────────────────

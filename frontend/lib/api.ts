@@ -320,10 +320,18 @@ export const api = {
     apiFetch('/api/deals/competitions/scam-check', { method: 'POST', body: JSON.stringify({ text }) }),
   dealPrices: (): Promise<unknown> =>
     apiFetch('/api/deals/prices'),
-  reportFuel: (r: { place_id: string | null; station: string; fuel_type: string; price: number }): Promise<{ id: string; station: string; price: number; fuel_type: string }> =>
+  reportFuel: (r: { place_id: string | null; station: string; fuel_type: string; price: number; show_name?: boolean }): Promise<{ id: string; station: string; price: number; fuel_type: string }> =>
     apiFetch('/api/deals/fuel-reports', { method: 'POST', body: JSON.stringify(r) }),
   deleteFuelReport: (id: string): Promise<unknown> =>
     apiFetch(`/api/deals/fuel-reports/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  communityDeals: (): Promise<unknown> =>
+    apiFetch('/api/deals/community'),
+  shareDeal: (d: Record<string, unknown>): Promise<{ id: string }> =>
+    apiFetch('/api/deals/community', { method: 'POST', body: JSON.stringify(d) }),
+  actOnDeal: (id: string, action: 'still_on' | 'gone' | 'used' | 'report', body: Record<string, unknown> = {}): Promise<{ still_on: number; gone: number; used_count: number; helped_save: number; status: string }> =>
+    apiFetch(`/api/deals/community/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: JSON.stringify(body) }),
+  removeCommunityDeal: (id: string): Promise<unknown> =>
+    apiFetch(`/api/deals/community/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   writeSavingsReview: (month?: string): Promise<unknown> =>
     apiFetch('/api/deals/review', { method: 'POST', body: JSON.stringify({ month: month ?? null }) }),
   searchLocalDeals: (kind: 'grocery' | 'fuel' | 'clothing'): Promise<{ found: number }> =>

@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -92,6 +92,7 @@ const SECTIONS = {
           { href: '/app/deals/fuel',      label: 'Fuel',      icon: IconGasStation },
           { href: '/app/deals/clothing',  label: 'Clothing',  icon: IconShirt },
           { href: '/app/deals/loyalty',   label: 'Loyalty',   icon: IconCards },
+          { href: '/app/deals/community', label: 'Community', icon: IconUsersGroup },
         ],
       },
       {

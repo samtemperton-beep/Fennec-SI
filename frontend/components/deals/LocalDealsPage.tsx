@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { IconSearch, IconExternalLink, IconBookmark, IconCheck, IconEyeOff, IconX, IconMapPin } from '@tabler/icons-react'
+import { IconSearch, IconExternalLink, IconBookmark, IconCheck, IconEyeOff, IconX, IconMapPin, IconShare } from '@tabler/icons-react'
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { STORE_NAMES } from '@/lib/dealSpend'
 import { useDealSpend } from './useDealSpend'
 import { usePrices, FuelBenchmark, FoodBenchmark, FuelReports, NearbySupermarkets } from './PriceBenchmarks'
+import { ShareDealForm, type SharePrefill } from './CommunityDeals'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving } from './shared'
 
 // Deals → Groceries, Fuel and Clothing (deals_local_migration.sql): what to
@@ -53,6 +54,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
   const [editing, setEditing] = useState(false)
   const [searching, setSearching] = useState(false)
   const [using, setUsing] = useState<Deal | null>(null)
+  const [sharing, setSharing] = useState<SharePrefill | null>(null)
   const [saved, setSaved] = useState('')
   const [word, setWord] = useState('')
   const spend = useDealSpend(90)
@@ -124,6 +126,12 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
       await setStatus(using, 'used'); setUsing(null)
     }
   }
+
+  // Share something the search found with Fennec users nearby.
+  const shareFound = (d: Deal) => setSharing({
+    kind, title: d.title, store: [d.store, d.location].filter(Boolean).join(' ').slice(0, 60) || '',
+    price: d.price, was_price: d.was_price, unit: d.unit, url: d.url, expires_on: d.valid_until, local_deal_id: d.id,
+  })
 
   const listKey = kind === 'grocery' ? 'staples' : kind === 'clothing' ? 'clothing_brands' : null
   const addWord = (k: 'staples' | 'clothing_brands' | 'clothing_stores', raw: string) => {
@@ -311,12 +319,21 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
       ) : (
         <>
           {kind === 'grocery' && <p style={{ ...H2, marginBottom: 10 }}>Specials on things you buy ({mineDeals.length})</p>}
-          <DealGrid deals={mineDeals} kind={kind} onStatus={setStatus} onUse={startUsing} />
-          {others.length > 0 && <><p style={{ ...H2, margin: '20px 0 10px' }}>Other good specials ({others.length})</p><DealGrid deals={others} kind={kind} onStatus={setStatus} onUse={startUsing} /></>}
+          <DealGrid deals={mineDeals} kind={kind} onStatus={setStatus} onUse={startUsing} onShare={shareFound} />
+          {others.length > 0 && <><p style={{ ...H2, margin: '20px 0 10px' }}>Other good specials ({others.length})</p><DealGrid deals={others} kind={kind} onStatus={setStatus} onUse={startUsing} onShare={shareFound} /></>}
         </>
       )}
       {last && <p style={{ ...SUB, fontSize: 11, marginTop: 14 }}>Last searched {new Date(last).toLocaleString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Found on the web; prices can differ by store and change, so check before you buy.</p>}
 
+      {sharing && (
+        <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }} onClick={() => setSharing(null)}>
+          <div className="card" style={{ padding: 20, maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+            <p style={{ ...H2, marginBottom: 4 }}>Share with Fennec users near you</p>
+            <p style={{ ...SUB, marginBottom: 12 }}>Check the details first: search results can be out of date.</p>
+            <ShareDealForm prefill={sharing} onDone={() => setSharing(null)} onCancel={() => setSharing(null)} />
+          </div>
+        </div>
+      )}
       {using && (
         <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }} onClick={() => setUsing(null)}>
           <div className="card" style={{ padding: 20, maxWidth: 400, width: '100%' }} onClick={e => e.stopPropagation()}>
@@ -334,7 +351,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
   )
 }
 
-function DealGrid({ deals, kind, onStatus, onUse }: { deals: Deal[]; kind: Kind; onStatus: (d: Deal, s: Deal['status']) => void; onUse: (d: Deal) => void }) {
+function DealGrid({ deals, kind, onStatus, onUse, onShare }: { deals: Deal[]; kind: Kind; onStatus: (d: Deal, s: Deal['status']) => void; onUse: (d: Deal) => void; onShare: (d: Deal) => void }) {
   if (!deals.length) return <p style={SUB}>None this week.</p>
   return (
     <div className="grid grid-cols-1 md:grid-cols-2" style={{ gap: 12 }}>
@@ -360,6 +377,7 @@ function DealGrid({ deals, kind, onStatus, onUse }: { deals: Deal[]; kind: Kind;
             {d.status === 'used' ? <span style={{ ...SUB, fontWeight: 700, color: 'var(--green)', alignSelf: 'center' }}>Used ✓</span> : <>
               {d.status !== 'saved' && <button onClick={() => onStatus(d, 'saved')} style={BTN}><IconBookmark size={12} /> Save</button>}
               <button onClick={() => onUse(d)} style={BTN}><IconCheck size={12} /> Used it</button>
+              <button onClick={() => onShare(d)} style={BTN}><IconShare size={12} /> Share</button>
               <button onClick={() => onStatus(d, 'hidden')} style={{ ...BTN, color: 'var(--text2)' }}><IconEyeOff size={12} /> Hide</button>
             </>}
           </div>

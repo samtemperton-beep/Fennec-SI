@@ -30,6 +30,11 @@ export const BADGES: Record<string, { name: string; icon: string; points: number
   goal_reached: { name: 'Goal Getter',      icon: '🎯', points: 150 },
   sorted_100:   { name: 'Tidy Books',       icon: '🧹', points: 30 },
   saved_1000:   { name: 'First $1k Saved',  icon: '💰', points: 100 },
+  // Deals → Community (communityDeals.ts)
+  deal_first:   { name: 'Deal Spotter',     icon: '🏷️', points: 20 },
+  deal_10:      { name: 'Bargain Hunter',   icon: '🛒', points: 75 },
+  fuel_10:      { name: 'Fuel Scout',       icon: '⛽', points: 50 },
+  helped_100:   { name: 'Community Saver',  icon: '🤝', points: 100 },
 };
 export const WEEK_POINTS = 25;
 export const MONTH_POINTS = 100;

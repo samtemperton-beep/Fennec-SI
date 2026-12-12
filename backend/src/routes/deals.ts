@@ -9,6 +9,7 @@ import { runLocalDeals, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from 
 import { writeReview, previousMonth } from '../services/savingsReview';
 import { refreshFuel, refreshFood, placesNear } from '../services/priceData';
 import { reportFuel, reportsNear, FuelReportError } from '../services/fuelReports';
+import { shareDeal, dealsNear, actOnDeal, removeDeal, CommunityDealError } from '../services/communityDeals';
 import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
@@ -165,6 +166,31 @@ router.delete('/fuel-reports/:id', requireAuth, async (req: any, res) => {
   const { error } = await supabase.from('fuel_reports').delete().eq('id', String(req.params.id)).eq('user_id', req.user.id);
   if (error) return res.status(500).json({ error: error.message });
   res.json({ ok: true });
+});
+
+// ── Deals → Community ── deals people share with Fennec users near them ────
+// Open to everyone with Deals (no plan needed): the more people share, the better.
+
+function communityFailed(res: any, e: any, what: string) {
+  if (e instanceof CommunityDealError) return res.status(422).json({ error: e.message });
+  console.error(`[deals] community ${what} failed:`, e?.message ?? e);
+  res.status(500).json({ error: "Couldn't do that just now. Please try again." });
+}
+
+router.get('/community', requireAuth, async (req: any, res) => {
+  try { res.json(await dealsNear(req.user.id)); } catch (e) { communityFailed(res, e, 'list'); }
+});
+
+router.post('/community', requireAuth, async (req: any, res) => {
+  try { res.json(await shareDeal(req.user.id, req.body ?? {})); } catch (e) { communityFailed(res, e, 'share'); }
+});
+
+router.post('/community/:id/:action', requireAuth, async (req: any, res) => {
+  try { res.json(await actOnDeal(req.user.id, String(req.params.id), String(req.params.action), req.body ?? {})); } catch (e) { communityFailed(res, e, 'action'); }
+});
+
+router.delete('/community/:id', requireAuth, async (req: any, res) => {
+  try { await removeDeal(req.user.id, String(req.params.id)); res.json({ ok: true }); } catch (e) { communityFailed(res, e, 'remove'); }
 });
 
 export default router;

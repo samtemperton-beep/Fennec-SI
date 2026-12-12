@@ -2,10 +2,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import ws from 'ws';
 import { notify, prefsFor, nzNow } from './notify';
 import { locateArea, km, refreshFuel } from './priceData';
+import { award } from './communityDeals';
 
 // Deals → Fuel: prices people saw at a station (deals_places_migration.sql).
 // Fennec users near the station see them for 3 days: the station, the price and
-// when, never who. A price well under the national average also lets nearby
+// when, and who only if they tick “show my username”. A price well under the national average also lets nearby
 // people know (at most once a day each).
 
 const supabase: SupabaseClient = createClient(
@@ -25,7 +26,7 @@ const nationalKey = (t: FuelType) => (t === '98' ? '95' : t) as '91' | '95' | 'd
 
 export class FuelReportError extends Error {}
 
-export async function reportFuel(userId: string, input: { place_id?: unknown; station?: unknown; fuel_type?: unknown; price?: unknown }) {
+export async function reportFuel(userId: string, input: { place_id?: unknown; station?: unknown; fuel_type?: unknown; price?: unknown; show_name?: unknown }) {
   const fuel_type = String(input.fuel_type ?? '') as FuelType;
   const price = Math.round(Number(input.price) * 1000) / 1000;
   if (!FUEL_TYPES.includes(fuel_type)) throw new FuelReportError('Choose the fuel type.');
@@ -61,9 +62,16 @@ export async function reportFuel(userId: string, input: { place_id?: unknown; st
     throw new FuelReportError(`That’s a long way from the NZ average of $${national.toFixed(2)}. Check the price and fuel type.`);
   }
 
+  let username: string | null = null;
+  if (input.show_name === true) {
+    const { data: prof } = await supabase.from('profiles').select('username').eq('id', userId).maybeSingle();
+    username = prof?.username || null;
+    if (!username) throw new FuelReportError('Choose a username in Settings, or untick “Show my username”.');
+  }
   const { data: row, error } = await supabase.from('fuel_reports')
-    .insert({ user_id: userId, place_id, station, fuel_type, price, lat: at.lat, lon: at.lon }).select('id, reported_at').single();
+    .insert({ user_id: userId, place_id, station, fuel_type, price, lat: at.lat, lon: at.lon, ...(username ? { show_name: true, username } : {}) }).select('id, reported_at').single();
   if (error) throw new FuelReportError(error.message);
+  await award(userId, 'price_report', row.id).catch(() => null);
 
   if (national && price <= national - CHEAP_BY) {
     tellNearby(userId, { station, fuel_type, price, at, national }).catch(e => console.error('[fuel reports] notify failed:', e?.message ?? e));
@@ -74,12 +82,12 @@ export async function reportFuel(userId: string, input: { place_id?: unknown; st
 /** Reports from the last 3 days within 10 km, newest first, without who made them. */
 export async function reportsNear(userId: string, at: { lat: number; lon: number }) {
   const dLat = NEAR_KM / 111, dLon = NEAR_KM / (111 * Math.cos(at.lat * Math.PI / 180));
-  const { data, error } = await supabase.from('fuel_reports').select('id, user_id, station, fuel_type, price, lat, lon, reported_at')
+  const { data, error } = await supabase.from('fuel_reports').select('*')
     .gte('reported_at', new Date(Date.now() - SHOW_HOURS * 3600_000).toISOString())
     .gte('lat', at.lat - dLat).lte('lat', at.lat + dLat).gte('lon', at.lon - dLon).lte('lon', at.lon + dLon)
     .order('reported_at', { ascending: false }).limit(100);
   if (error) return []; // before deals_places_migration.sql
-  return (data ?? []).map(r => ({ id: r.id, station: r.station, fuel_type: r.fuel_type as FuelType, price: Number(r.price), reported_at: r.reported_at, km: Math.round(km(at, r) * 10) / 10, mine: r.user_id === userId }))
+  return (data ?? []).map(r => ({ id: r.id, station: r.station, fuel_type: r.fuel_type as FuelType, price: Number(r.price), reported_at: r.reported_at, km: Math.round(km(at, r) * 10) / 10, mine: r.user_id === userId, by: r.show_name ? (r.username as string | null) : null }))
     .filter(r => r.km <= NEAR_KM);
 }
 
