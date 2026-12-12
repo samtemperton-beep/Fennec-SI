@@ -8,6 +8,7 @@ import { checkScam } from '../services/dealFinder';
 import { runLocalDeals, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from '../services/localDeals';
 import { writeReview, previousMonth } from '../services/savingsReview';
 import { refreshFuel, refreshFood, placesNear } from '../services/priceData';
+import { reportFuel, reportsNear, FuelReportError } from '../services/fuelReports';
 import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
@@ -137,14 +138,33 @@ router.post('/review', requireAuth, requireFeature('local_deals'), async (req: a
   catch (e: any) { failed(res, e, 'savings review'); }
 });
 
-// ── GET /api/deals/prices ── national fuel and food prices, and places near you
+// ── GET /api/deals/prices ── national fuel and food prices, places near you,
+// and fuel prices Fennec users saw nearby.
 // Public data (MBIE, Stats NZ, OpenStreetMap), so no plan needed.
 router.get('/prices', requireAuth, async (req: any, res) => {
   const { data: p } = await supabase.from('local_deal_prefs').select('area').eq('user_id', req.user.id).maybeSingle();
   const [fuel, food, places] = await Promise.all([
     refreshFuel().catch(() => null), refreshFood().catch(() => null), p?.area ? placesNear(p.area).catch(() => null) : null,
   ]);
-  res.json({ fuel, food, places });
+  const reports = places ? await reportsNear(req.user.id, places).catch(() => []) : [];
+  res.json({ fuel, food, places, reports });
+});
+
+// ── POST /api/deals/fuel-reports ── share a price you saw at a station ───────
+router.post('/fuel-reports', requireAuth, async (req: any, res) => {
+  try { res.json(await reportFuel(req.user.id, req.body ?? {})); }
+  catch (e: any) {
+    if (e instanceof FuelReportError) return res.status(422).json({ error: e.message });
+    console.error('[deals] fuel report failed:', e?.message ?? e);
+    res.status(500).json({ error: "Couldn't save that just now. Please try again." });
+  }
+});
+
+// ── DELETE /api/deals/fuel-reports/:id ── take back your own report ─────────
+router.delete('/fuel-reports/:id', requireAuth, async (req: any, res) => {
+  const { error } = await supabase.from('fuel_reports').delete().eq('id', String(req.params.id)).eq('user_id', req.user.id);
+  if (error) return res.status(500).json({ error: error.message });
+  res.json({ ok: true });
 });
 
 export default router;

@@ -11,8 +11,8 @@ import { getPlatformSettings } from '../middleware/auth';
 //  - Stats NZ Food Price Index, weighted average prices for about 150 items
 //    (CC BY 4.0). Stats NZ's release files follow a predictable name, so the
 //    newest month is found by trying recent months. Checked weekly.
-//  - OpenStreetMap (ODbL): fuel stations and supermarkets near an area, read from
-//    area_places only; nothing is fetched live (see placesNear).
+//  - OpenStreetMap (ODbL): fuel stations and supermarkets near an area, from
+//    osm_places (see placesNear).
 
 const supabase: SupabaseClient = createClient(
   process.env.SUPABASE_URL!,
@@ -25,9 +25,12 @@ const DAY = 24 * 3600_000;
 const DEFAULT_FUEL_URL = 'https://figure.nz/table/iojOhrNyYOwt9Syp/download-source-dataset';
 const FUEL_NAMES: Record<string, '91' | '95' | 'diesel'> = { 'Regular Petrol': '91', 'Premium Petrol 95R': '95', Diesel: 'diesel' };
 
-export interface FuelBenchmark { week_ending: string; prices: Partial<Record<'91' | '95' | 'diesel', number>>; previous: Partial<Record<'91' | '95' | 'diesel', number>> }
-export interface FoodBenchmark { period: string; items: { name: string; price: number; year_ago: number | null }[] }
-export interface Place { name: string; brand: string | null; street: string | null; suburb: string | null; lat: number; lon: number }
+type FuelPrices = Partial<Record<'91' | '95' | 'diesel', number>>;
+export interface FuelBenchmark { week_ending: string; prices: FuelPrices; previous: FuelPrices; history?: { week: string; prices: FuelPrices }[] }
+/** usual: the average over the 12 months before, to spot when something is cheaper or dearer than normal. */
+export interface FoodItem { name: string; price: number; year_ago: number | null; usual?: number | null; history?: number[] }
+export interface FoodBenchmark { period: string; items: FoodItem[] }
+export interface Place { id: string; name: string | null; brand: string | null; street: string | null; suburb: string | null; lat: number; lon: number; km?: number }
 
 /** One CSV line into fields (handles quotes; these files have no newlines inside fields). */
 function csvLine(line: string): string[] {
@@ -50,7 +53,7 @@ async function stored(source: 'mbie_fuel' | 'statsnz_food') {
 
 export async function refreshFuel(force = false): Promise<FuelBenchmark | null> {
   const have = await stored('mbie_fuel');
-  if (!force && have && Date.now() - Date.parse(have.fetched_at) < 3 * DAY) return have.data;
+  if (!force && have && Date.now() - Date.parse(have.fetched_at) < 3 * DAY && have.data?.history) return have.data; // (refetch once to add the weekly history)
   const url = (await getPlatformSettings()).fuel_prices_source_url || DEFAULT_FUEL_URL;
   try {
     const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(60_000) });
@@ -74,7 +77,10 @@ export async function refreshFuel(force = false): Promise<FuelBenchmark | null> 
     const dates = [...byDate.keys()].sort();
     if (!dates.length) throw new Error('no board prices');
     const last = dates[dates.length - 1];
-    const data: FuelBenchmark = { week_ending: last, prices: byDate.get(last)!, previous: byDate.get(dates[dates.length - 2] ?? '') ?? {} };
+    const data: FuelBenchmark = {
+      week_ending: last, prices: byDate.get(last)!, previous: byDate.get(dates[dates.length - 2] ?? '') ?? {},
+      history: dates.slice(-12).map(week => ({ week, prices: byDate.get(week)! })),
+    };
     await supabase.from('price_benchmarks').upsert({ source: 'mbie_fuel', period: last, data, source_url: url, fetched_at: new Date().toISOString() }, { onConflict: 'source' });
     return data;
   } catch (e: any) {
@@ -96,14 +102,14 @@ const statsUrl = (y: number, m: number) => {
 
 export async function refreshFood(force = false): Promise<FoodBenchmark | null> {
   const have = await stored('statsnz_food');
-  if (!force && have && Date.now() - Date.parse(have.fetched_at) < 7 * DAY) return have.data;
+  if (!force && have && Date.now() - Date.parse(have.fetched_at) < 7 * DAY && have.data?.items?.[0]?.history) return have.data; // (refetch once to add the monthly history)
   // Releases come out mid-month for the month before, so try the last two months
   // that could be newer than what we have.
   const now = new Date();
   for (const back of [1, 2]) {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 15));
     const period = `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-    if (have && have.period >= period) break; // nothing newer to find
+    if (have && have.period >= period && have.data?.items?.[0]?.history) break; // nothing newer to find
     const url = statsUrl(d.getUTCFullYear(), d.getUTCMonth());
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(90_000) });
@@ -120,8 +126,19 @@ export async function refreshFood(force = false): Promise<FoodBenchmark | null> 
       const latest = [...series.values()].flatMap(m => [...m.keys()]).sort().pop();
       if (!latest) continue;
       const yearAgo = `${Number(latest.slice(0, 4)) - 1}${latest.slice(4)}`;
-      const items = [...series.entries()].filter(([, m]) => m.has(latest))
-        .map(([name, m]) => ({ name, price: m.get(latest)!, year_ago: m.get(yearAgo) ?? null }));
+      // The 13 months up to the latest, oldest first (YYYY.MM periods).
+      const months = Array.from({ length: 13 }, (_, i) => {
+        const d = new Date(Date.UTC(Number(latest.slice(0, 4)), Number(latest.slice(5)) - 13 + i, 15));
+        return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      });
+      const items: FoodItem[] = [...series.entries()].filter(([, m]) => m.has(latest)).map(([name, m]) => {
+        const before = months.slice(0, 12).map(p => m.get(p)).filter((v): v is number => v !== undefined);
+        return {
+          name, price: m.get(latest)!, year_ago: m.get(yearAgo) ?? null,
+          usual: before.length >= 6 ? Math.round(before.reduce((a, b) => a + b, 0) / before.length * 100) / 100 : null,
+          history: months.map(p => m.get(p) ?? null).filter((v): v is number => v !== null),
+        };
+      });
       const data: FoodBenchmark = { period: latest, items };
       await supabase.from('price_benchmarks').upsert({ source: 'statsnz_food', period: latest, data, source_url: url, fetched_at: new Date().toISOString() }, { onConflict: 'source' });
       return data;
@@ -132,17 +149,64 @@ export async function refreshFood(force = false): Promise<FoodBenchmark | null> 
 }
 
 // ── OpenStreetMap places near an area ───────────────────────────────────────
-// Read from area_places only. The public Overpass server refused Fennec's
-// requests, so there's no live lookup; rows can be added from an approved
-// source later (an OpenStreetMap extract, or a commercial Overpass service).
+// Every NZ fuel station and supermarket is in osm_places, loaded every few
+// months from the free OpenStreetMap NZ download (backend/scripts/
+// import-osm-places.js). Where a town or suburb is gets looked up once through
+// Nominatim (OpenStreetMap's own place search: at most one request a second,
+// results kept) and remembered in area_places.
 
 const areaKey = (a: string) => a.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
+let lastNominatim = 0;
 
-export async function placesNear(area: string): Promise<{ label: string; fuel: Place[]; supermarkets: Place[] } | null> {
+/** Where a town or suburb is, from area_places or a single Nominatim lookup. */
+export async function locateArea(area: string): Promise<{ label: string; lat: number; lon: number } | null> {
   const key = areaKey(area);
   if (!key) return null;
-  const { data } = await supabase.from('area_places').select('label, fuel, supermarkets').eq('area_key', key).maybeSingle();
-  return data ? { label: data.label, fuel: data.fuel, supermarkets: data.supermarkets } : null;
+  const { data: have } = await supabase.from('area_places').select('label, lat, lon, fetched_at').eq('area_key', key).maybeSingle();
+  if (have?.lat != null && have?.lon != null) return { label: have.label ?? area, lat: have.lat, lon: have.lon };
+  // A place we couldn't find is tried again after a week, not on every page load.
+  if (have && Date.now() - Date.parse(have.fetched_at) < 7 * DAY) return null;
+  const wait = lastNominatim + 1100 - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  lastNominatim = Date.now();
+  try {
+    const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=nz&q=${encodeURIComponent(area.trim().slice(0, 80))}`;
+    const r = await fetch(u, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-NZ' }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const [hit] = await r.json() as { lat: string; lon: string; display_name: string }[];
+    const row = hit
+      ? { area_key: key, label: hit.display_name.split(',').slice(0, 2).join(',').trim(), lat: Number(hit.lat), lon: Number(hit.lon), fetched_at: new Date().toISOString() }
+      : { area_key: key, label: null, lat: null, lon: null, fetched_at: new Date().toISOString() };
+    await supabase.from('area_places').upsert(row, { onConflict: 'area_key' });
+    return hit ? { label: row.label!, lat: row.lat!, lon: row.lon! } : null;
+  } catch (e: any) {
+    console.error('[prices] Nominatim lookup failed:', e?.message ?? e);
+    return null;
+  }
+}
+
+/** Distance in km. */
+export function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
+/** Fuel stations or supermarkets within radius km of a point, nearest first. */
+export async function placesAround(kind: 'fuel' | 'supermarket', at: { lat: number; lon: number }, radius = 8, limit = 30): Promise<Place[]> {
+  const dLat = radius / 111, dLon = radius / (111 * Math.cos(at.lat * Math.PI / 180));
+  const { data, error } = await supabase.from('osm_places').select('id, name, brand, street, suburb, lat, lon').eq('kind', kind)
+    .gte('lat', at.lat - dLat).lte('lat', at.lat + dLat).gte('lon', at.lon - dLon).lte('lon', at.lon + dLon).limit(500);
+  if (error) return []; // before deals_places_migration.sql
+  return (data ?? []).map(p => ({ ...p, km: Math.round(km(at, p) * 10) / 10 }))
+    .filter(p => p.km <= radius).sort((a, b) => a.km - b.km).slice(0, limit);
+}
+
+export async function placesNear(area: string): Promise<{ label: string; lat: number; lon: number; fuel: Place[]; supermarkets: Place[] } | null> {
+  const at = await locateArea(area);
+  if (!at) return null;
+  const [fuel, supermarkets] = await Promise.all([placesAround('fuel', at), placesAround('supermarket', at)]);
+  return { ...at, fuel, supermarkets };
 }
 
 /** "Gull (Hewletts Road), BP (Maunganui Road), …" for the search prompts. */

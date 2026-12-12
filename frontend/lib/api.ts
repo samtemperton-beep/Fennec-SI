@@ -320,6 +320,10 @@ export const api = {
     apiFetch('/api/deals/competitions/scam-check', { method: 'POST', body: JSON.stringify({ text }) }),
   dealPrices: (): Promise<unknown> =>
     apiFetch('/api/deals/prices'),
+  reportFuel: (r: { place_id: string | null; station: string; fuel_type: string; price: number }): Promise<{ id: string; station: string; price: number; fuel_type: string }> =>
+    apiFetch('/api/deals/fuel-reports', { method: 'POST', body: JSON.stringify(r) }),
+  deleteFuelReport: (id: string): Promise<unknown> =>
+    apiFetch(`/api/deals/fuel-reports/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   writeSavingsReview: (month?: string): Promise<unknown> =>
     apiFetch('/api/deals/review', { method: 'POST', body: JSON.stringify({ month: month ?? null }) }),
   searchLocalDeals: (kind: 'grocery' | 'fuel' | 'clothing'): Promise<{ found: number }> =>

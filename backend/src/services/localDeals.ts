@@ -4,7 +4,9 @@ import { findGroceryDeals, findFuelPrices, findClothingDeals, DealSearchError, t
 import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
-import { refreshFuel, refreshFood, placesNear, describePlaces } from './priceData';
+import { refreshFuel, refreshFood, placesNear, describePlaces, type FoodBenchmark } from './priceData';
+import { reportsNear } from './fuelReports';
+import { matchItem, priceSignal } from './foodMatch';
 
 // Deals → Groceries, Fuel and Clothing (deals_local_migration.sql). Weekly
 // searches (fuel twice a week) for the person's area, chosen stores and list;
@@ -40,7 +42,9 @@ export async function runLocalDeals(userId: string, kind: LocalKind) {
   } else if (kind === 'fuel') {
     const [near, mbie] = await Promise.all([placesNear(p.area).catch(() => null), refreshFuel().catch(() => null)]);
     const fuelKey = (p.fuel_type === '98' ? '95' : p.fuel_type ?? '91') as '91' | '95' | 'diesel';
-    const r = await findFuelPrices({ area: p.area, fuel: p.fuel_type ?? '91', brands: p.fuel_brands ?? [], nearby: near?.fuel.length ? describePlaces(near.fuel) : undefined, national: mbie?.prices[fuelKey] ?? null });
+    const seen = near ? (await reportsNear(userId, near).catch(() => [])).filter(x => x.fuel_type === (p.fuel_type ?? '91')).slice(0, 8) : [];
+    const reported = seen.map(x => `${x.station} ${x.price.toFixed(2)} (${Math.max(1, Math.round((Date.now() - Date.parse(x.reported_at)) / 3600_000))}h ago)`).join('; ');
+    const r = await findFuelPrices({ area: p.area, fuel: p.fuel_type ?? '91', brands: p.fuel_brands ?? [], nearby: near?.fuel.length ? describePlaces(near.fuel) : undefined, national: mbie?.prices[fuelKey] ?? null, reported: reported || undefined });
     deals = r.deals; patch = { fuel_summary: r.summary, last_fuel_at: new Date().toISOString() };
   } else {
     if (!p.clothing_stores?.length && !p.clothing_brands?.length) throw new DealSearchError('Add a few stores or brands you like.');
@@ -75,6 +79,27 @@ function headline(kind: LocalKind, deals: LocalDeal[]): { title: string; body: s
   return { title: `${deals.length} clothing sale${deals.length === 1 ? '' : 's'} on now`, body: deals.slice(0, 3).map(d => `${d.store ?? d.title}${d.discount ? ` ${d.discount}` : ''}`).join('; ') + '.' };
 }
 
+/** When a new month of Stats NZ prices arrives: things on someone's list that are
+ * cheaper than usual (a good time to stock up). Once per person and month. */
+let foodNewsFor = '';
+async function foodNews(food: FoodBenchmark) {
+  if (foodNewsFor === food.period) return;
+  const { data: prefs, error } = await supabase.from('local_deal_prefs').select('user_id, staples, grocery_active');
+  if (error) return;
+  for (const p of prefs ?? []) {
+    if (!p.grocery_active || !p.staples?.length) continue;
+    const cheap = [...new Map((p.staples as string[]).map(s => [s, matchItem(s, food.items)] as const)
+      .filter(([, i]) => i && priceSignal(i) === 'cheaper').map(([s, i]) => [i!.name, { s, i: i! }])).values()];
+    if (!cheap.length || !(await prefsFor(p.user_id)).deal_alerts) continue;
+    await notify(p.user_id, {
+      type: 'local_deals', key: `food-usual:${food.period}`, link: '/app/deals/groceries',
+      title: `Cheaper than usual: ${cheap.slice(0, 3).map(c => c.s.toLowerCase()).join(', ')}`,
+      body: cheap.slice(0, 4).map(c => `${c.s} ${money(c.i.price)} (usually ${money(c.i.usual!)})`).join('; ') + `. Stats NZ’s NZ average prices for ${new Date(`${food.period.replace('.', '-')}-15T12:00:00Z`).toLocaleDateString('en-NZ', { month: 'long', timeZone: 'UTC' })}, lower than over the year before, so worth stocking up when you see them on special.`,
+    });
+  }
+  foodNewsFor = food.period;
+}
+
 let ticking = false;
 
 /** Called hourly from the deals job. A few searches per run so a backlog spreads out. */
@@ -84,7 +109,8 @@ export async function localDealsTick(perRun = 10) {
   try {
     // The national price data, refreshed every few days (quiet before the migration).
     await refreshFuel().catch(() => null);
-    await refreshFood().catch(() => null);
+    const food = await refreshFood().catch(() => null);
+    if (food) await foodNews(food);
     const [settings, { data: profiles }, { data: prefs, error }] = await Promise.all([
       getPlatformSettings(),
       supabase.from('profiles').select('id, subscription_tier'),

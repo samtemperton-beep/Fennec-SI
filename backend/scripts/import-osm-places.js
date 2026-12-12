@@ -1,0 +1,86 @@
+// Loads every NZ fuel station and supermarket from the free OpenStreetMap NZ
+// download into osm_places (deals_places_migration.sql), for Deals → Fuel and
+// Groceries. Run every few months; OpenStreetMap changes slowly.
+//
+//   1. Download new-zealand-latest.osm.pbf (about 400 MB) from
+//      https://download.geofabrik.de/australia-oceania/new-zealand.html
+//   2. cd backend && npm install --no-save osm-pbf-parser
+//   3. node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf          (a dry run: counts and a sample)
+//      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --upload (writes to Supabase from backend/.env)
+//
+// Data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).
+// Fennec shows that credit wherever it lists these places.
+
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
+const fs = require('fs');
+const parseOSM = require('osm-pbf-parser');
+
+const file = process.argv[2];
+const upload = process.argv.includes('--upload');
+if (!file || !fs.existsSync(file)) { console.error('Usage: node scripts/import-osm-places.js <new-zealand-latest.osm.pbf> [--upload]'); process.exit(1); }
+
+const kindOf = t => {
+  if (!t || t.disused || t['disused:amenity'] || t['disused:shop']) return null;
+  if (t.amenity === 'fuel') return 'fuel';
+  if (t.shop === 'supermarket') return 'supermarket';
+  return null;
+};
+const clip = (s, n = 80) => (s ? String(s).trim().slice(0, n) : null);
+const row = (id, kind, t, lat, lon) => ({
+  id, kind, name: clip(t.name), brand: clip(t.brand || t.operator), street: clip(t['addr:street']),
+  suburb: clip(t['addr:suburb']), city: clip(t['addr:city'] || t['addr:town']), lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6,
+});
+
+async function* items(stopAtWays = false) {
+  const stream = fs.createReadStream(file).pipe(parseOSM());
+  for await (const batch of stream) {
+    for (const it of batch) {
+      if (stopAtWays && it.type !== 'node') { stream.destroy(); return; }
+      yield it;
+    }
+  }
+}
+
+(async () => {
+  const t0 = Date.now();
+  const places = [];
+  const ways = []; // tagged ways (station forecourts, supermarket buildings) and their nodes
+  const need = new Set();
+  console.log('Pass 1: tagged nodes and ways…');
+  for await (const it of items()) {
+    const kind = kindOf(it.tags);
+    if (!kind) continue;
+    if (it.type === 'node') places.push(row(`n${it.id}`, kind, it.tags, it.lat, it.lon));
+    else if (it.type === 'way' && it.refs?.length) { ways.push({ id: it.id, kind, tags: it.tags, refs: it.refs }); it.refs.forEach(r => need.add(String(r))); }
+  }
+  console.log(`  ${places.length} nodes, ${ways.length} ways (${Math.round((Date.now() - t0) / 1000)}s)`);
+
+  console.log('Pass 2: where the ways are…');
+  const at = new Map();
+  for await (const it of items(true)) if (need.has(String(it.id))) at.set(String(it.id), [it.lat, it.lon]);
+  for (const w of ways) {
+    const pts = w.refs.map(r => at.get(String(r))).filter(Boolean);
+    if (!pts.length) continue;
+    const lat = pts.reduce((a, p) => a + p[0], 0) / pts.length, lon = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    places.push(row(`w${w.id}`, w.kind, w.tags, lat, lon));
+  }
+  // Inside NZ (and the Chathams) only.
+  const nz = places.filter(p => p.lat < -29 && p.lat > -53 && ((p.lon > 165 && p.lon < 179.9) || (p.lon < -175 && p.lon > -177.5)));
+  const by = k => nz.filter(p => p.kind === k).length;
+  console.log(`  ${nz.length} places: ${by('fuel')} fuel stations, ${by('supermarket')} supermarkets (${Math.round((Date.now() - t0) / 1000)}s)`);
+  console.log('  sample:', nz.slice(0, 3));
+
+  if (!upload) { console.log('Dry run. Add --upload to write them to Supabase.'); return; }
+  if (nz.length < 1000) { console.error('Fewer than 1000 places, which looks wrong. Not uploading.'); process.exit(1); }
+  const { createClient } = require('@supabase/supabase-js');
+  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+  const stamp = new Date().toISOString();
+  for (let i = 0; i < nz.length; i += 500) {
+    const { error } = await supabase.from('osm_places').upsert(nz.slice(i, i + 500).map(p => ({ ...p, updated_at: stamp })), { onConflict: 'id' });
+    if (error) { console.error('Upload failed:', error.message); process.exit(1); }
+    process.stdout.write(`\r  uploaded ${Math.min(i + 500, nz.length)}/${nz.length}`);
+  }
+  // Places gone from OpenStreetMap since the last import.
+  const { error, count } = await supabase.from('osm_places').delete({ count: 'exact' }).lt('updated_at', stamp);
+  console.log(`\nDone. ${error ? `Couldn't remove old places: ${error.message}` : `${count ?? 0} old places removed.`}`);
+})().catch(e => { console.error(e); process.exit(1); });

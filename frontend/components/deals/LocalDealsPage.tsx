@@ -8,7 +8,7 @@ import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { STORE_NAMES } from '@/lib/dealSpend'
 import { useDealSpend } from './useDealSpend'
-import { usePrices, FuelBenchmark, FoodBenchmark } from './PriceBenchmarks'
+import { usePrices, FuelBenchmark, FoodBenchmark, FuelReports, NearbySupermarkets } from './PriceBenchmarks'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving } from './shared'
 
 // Deals → Groceries, Fuel and Clothing (deals_local_migration.sql): what to
@@ -56,7 +56,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
   const [saved, setSaved] = useState('')
   const [word, setWord] = useState('')
   const spend = useDealSpend(90)
-  const prices = usePrices()
+  const { prices, reload: reloadPrices } = usePrices()
 
   async function load() {
     const [a, b, c] = await Promise.all([
@@ -91,7 +91,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
     }
     const { error } = await supabase.from('local_deal_prefs').upsert(row, { onConflict: 'user_id' })
     if (error) { toast.error(error.message); return false }
-    setEditing(false); return true
+    setEditing(false); reloadPrices(); return true
   }
 
   async function search() {
@@ -260,6 +260,8 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
 
       {/* The search's summary */}
       {kind === 'fuel' && <FuelBenchmark prices={prices} fuelType={p.fuel_type} />}
+      {kind === 'fuel' && p.area && <FuelReports prices={prices} fuelType={p.fuel_type} areaAverage={p.fuel_summary?.area_average ?? null} onChange={reloadPrices} />}
+      {kind === 'grocery' && <NearbySupermarkets prices={prices} />}
       {kind === 'grocery' && <FoodBenchmark prices={prices} staples={p.staples} />}
 
       {kind === 'grocery' && p.grocery_compare?.compare?.length ? (

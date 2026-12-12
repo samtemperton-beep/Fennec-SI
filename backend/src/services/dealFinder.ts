@@ -394,9 +394,10 @@ Up to 25 deals. Only prices you actually saw in the search results; never guess 
   return { deals, summary: { compare, tip: sentences(r?.tip, 300) } };
 }
 
-export async function findFuelPrices(p: { area: string; fuel: string; brands: string[]; nearby?: string; national?: number | null }) {
+export async function findFuelPrices(p: { area: string; fuel: string; brands: string[]; nearby?: string; national?: number | null; reported?: string }) {
   const fuel = p.fuel === 'diesel' ? 'diesel' : `${p.fuel} petrol`;
-  const prompt = `Today is ${today()}. Find current ${fuel} prices per litre at fuel stations in and near ${p.area}, New Zealand (news, Gaspy pages, station or brand sites, regional price reports).${p.brands.length ? ` They usually fill up at: ${p.brands.join(', ')}.` : ''}${p.nearby ? `\nStations near them (OpenStreetMap): ${p.nearby}. Look for prices at these.` : ''}${p.national ? `\nThe latest national average board price for ${fuel} (MBIE) was ${p.national.toFixed(2)}/L; prices far from that are probably old or wrong.` : ''}
+  const prompt = `Today is ${today()}. Find current ${fuel} prices per litre at fuel stations in and near ${p.area}, New Zealand (news, Gaspy pages, station or brand sites, regional price reports).${p.brands.length ? ` They usually fill up at: ${p.brands.join(', ')}.` : ''}${p.nearby ? `\nStations near them (OpenStreetMap): ${p.nearby}. Look for prices at these.` : ''}${p.national ? `\nThe latest national average board price for ${fuel} (MBIE) was ${p.national.toFixed(2)}/L; prices far from that are probably old or wrong.` : ''}${p.reported ? `
+Prices Fennec users saw at stations near them in the last few days (treat as fairly current, include them as deals with no url): ${p.reported}.` : ''}
 Also list fuel discounts available in NZ right now (supermarket loyalty programmes, apps, member or day-of-week discounts) and where they apply.
 
 Reply with JSON only, no other text:
