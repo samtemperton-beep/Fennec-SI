@@ -4,6 +4,7 @@ import { findGroceryDeals, findFuelPrices, findClothingDeals, DealSearchError, t
 import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
+import { refreshFuel, refreshFood, placesNear, describePlaces } from './priceData';
 
 // Deals → Groceries, Fuel and Clothing (deals_local_migration.sql). Weekly
 // searches (fuel twice a week) for the person's area, chosen stores and list;
@@ -33,10 +34,13 @@ export async function runLocalDeals(userId: string, kind: LocalKind) {
   let deals: LocalDeal[]; let patch: Record<string, unknown>;
   if (kind === 'grocery') {
     if (!p.grocery_stores?.length || !p.staples?.length) throw new DealSearchError('Choose your supermarkets and add a few things you usually buy.');
-    const r = await findGroceryDeals({ area: p.area, stores: p.grocery_stores, staples: p.staples });
+    const near = await placesNear(p.area).catch(() => null);
+    const r = await findGroceryDeals({ area: p.area, stores: p.grocery_stores, staples: p.staples, nearby: near?.supermarkets.length ? describePlaces(near.supermarkets) : undefined });
     deals = r.deals; patch = { grocery_compare: r.summary, last_grocery_at: new Date().toISOString() };
   } else if (kind === 'fuel') {
-    const r = await findFuelPrices({ area: p.area, fuel: p.fuel_type ?? '91', brands: p.fuel_brands ?? [] });
+    const [near, mbie] = await Promise.all([placesNear(p.area).catch(() => null), refreshFuel().catch(() => null)]);
+    const fuelKey = (p.fuel_type === '98' ? '95' : p.fuel_type ?? '91') as '91' | '95' | 'diesel';
+    const r = await findFuelPrices({ area: p.area, fuel: p.fuel_type ?? '91', brands: p.fuel_brands ?? [], nearby: near?.fuel.length ? describePlaces(near.fuel) : undefined, national: mbie?.prices[fuelKey] ?? null });
     deals = r.deals; patch = { fuel_summary: r.summary, last_fuel_at: new Date().toISOString() };
   } else {
     if (!p.clothing_stores?.length && !p.clothing_brands?.length) throw new DealSearchError('Add a few stores or brands you like.');
@@ -78,6 +82,9 @@ export async function localDealsTick(perRun = 10) {
   if (ticking) return;
   ticking = true;
   try {
+    // The national price data, refreshed every few days (quiet before the migration).
+    await refreshFuel().catch(() => null);
+    await refreshFood().catch(() => null);
     const [settings, { data: profiles }, { data: prefs, error }] = await Promise.all([
       getPlatformSettings(),
       supabase.from('profiles').select('id, subscription_tier'),

@@ -8,6 +8,7 @@ import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { STORE_NAMES } from '@/lib/dealSpend'
 import { useDealSpend } from './useDealSpend'
+import { usePrices, FuelBenchmark, FoodBenchmark } from './PriceBenchmarks'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving } from './shared'
 
 // Deals → Groceries, Fuel and Clothing (deals_local_migration.sql): what to
@@ -55,6 +56,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
   const [saved, setSaved] = useState('')
   const [word, setWord] = useState('')
   const spend = useDealSpend(90)
+  const prices = usePrices()
 
   async function load() {
     const [a, b, c] = await Promise.all([
@@ -257,6 +259,9 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
       </div>
 
       {/* The search's summary */}
+      {kind === 'fuel' && <FuelBenchmark prices={prices} fuelType={p.fuel_type} />}
+      {kind === 'grocery' && <FoodBenchmark prices={prices} staples={p.staples} />}
+
       {kind === 'grocery' && p.grocery_compare?.compare?.length ? (
         <div className="card" style={{ padding: 20, marginBottom: 20 }}>
           <p style={H2}>Cheapest for your list this week</p>

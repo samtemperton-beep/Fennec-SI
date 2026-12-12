@@ -373,8 +373,8 @@ function cleanDeal(d: any, hosts: Set<string>): LocalDeal {
 }
 const fresh = (d: LocalDeal) => !!d.title && (!d.valid_until || d.valid_until >= today());
 
-export async function findGroceryDeals(p: { area: string; stores: string[]; staples: string[] }) {
-  const prompt = `Today is ${today()}. Someone in ${p.area}, New Zealand shops at: ${p.stores.join(', ')}.
+export async function findGroceryDeals(p: { area: string; stores: string[]; staples: string[]; nearby?: string }) {
+  const prompt = `Today is ${today()}. Someone in ${p.area}, New Zealand shops at: ${p.stores.join(', ')}.${p.nearby ? `\nSupermarkets near them (OpenStreetMap): ${p.nearby}.` : ''}
 Find this week's specials (current weekly mailers, online specials, multi-buys and member prices) at those supermarkets, for the stores nearest ${p.area} where prices differ by store.
 Their regular list: ${p.staples.join(', ')}.
 Focus on specials on items from their list; add a few other strong specials on everyday basics if worth knowing. Then estimate which of their stores is cheapest this week for their list.
@@ -394,9 +394,9 @@ Up to 25 deals. Only prices you actually saw in the search results; never guess 
   return { deals, summary: { compare, tip: sentences(r?.tip, 300) } };
 }
 
-export async function findFuelPrices(p: { area: string; fuel: string; brands: string[] }) {
+export async function findFuelPrices(p: { area: string; fuel: string; brands: string[]; nearby?: string; national?: number | null }) {
   const fuel = p.fuel === 'diesel' ? 'diesel' : `${p.fuel} petrol`;
-  const prompt = `Today is ${today()}. Find current ${fuel} prices per litre at fuel stations in and near ${p.area}, New Zealand (news, Gaspy pages, station or brand sites, regional price reports).${p.brands.length ? ` They usually fill up at: ${p.brands.join(', ')}.` : ''}
+  const prompt = `Today is ${today()}. Find current ${fuel} prices per litre at fuel stations in and near ${p.area}, New Zealand (news, Gaspy pages, station or brand sites, regional price reports).${p.brands.length ? ` They usually fill up at: ${p.brands.join(', ')}.` : ''}${p.nearby ? `\nStations near them (OpenStreetMap): ${p.nearby}. Look for prices at these.` : ''}${p.national ? `\nThe latest national average board price for ${fuel} (MBIE) was ${p.national.toFixed(2)}/L; prices far from that are probably old or wrong.` : ''}
 Also list fuel discounts available in NZ right now (supermarket loyalty programmes, apps, member or day-of-week discounts) and where they apply.
 
 Reply with JSON only, no other text:
@@ -409,7 +409,8 @@ Up to 12 stations, cheapest first. Only prices you actually saw; prices change d
   const { text, hosts } = await search(prompt, 6);
   const r = parse(text);
   const deals = (Array.isArray(r?.stations) ? r.stations : []).map((d: any) => ({ ...cleanDeal(d, hosts), unit: 'per litre' }))
-    .filter((d: LocalDeal) => d.title && d.price !== null && d.price > 1 && d.price < 6).sort((a: LocalDeal, b: LocalDeal) => a.price! - b.price!).slice(0, 12);
+    // A price far from the national average is probably old or misread.
+    .filter((d: LocalDeal) => d.title && d.price !== null && d.price > 1 && d.price < 6 && (!p.national || (d.price > p.national * 0.8 && d.price < p.national * 1.2))).sort((a: LocalDeal, b: LocalDeal) => a.price! - b.price!).slice(0, 12);
   const discounts = (Array.isArray(r?.discounts) ? r.discounts : []).map((d: any) => ({
     program: str(d?.program, 80), offer: str(d?.offer, 40), where: str(d?.where, 80), note: str(d?.note, 200),
   })).filter((d: any) => d.program).slice(0, 8);

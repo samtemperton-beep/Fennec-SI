@@ -7,6 +7,7 @@ import { runWatchCheck, runCompetitionSearch, addCompetitionFromLink, runFreebie
 import { checkScam } from '../services/dealFinder';
 import { runLocalDeals, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from '../services/localDeals';
 import { writeReview, previousMonth } from '../services/savingsReview';
+import { refreshFuel, refreshFood, placesNear } from '../services/priceData';
 import { scanCompMail, oneClickUnsubscribe, CompMailError } from '../services/compMail';
 
 // Finance → Big buys and Competitions. The pages add, edit and remove their own
@@ -134,6 +135,16 @@ router.post('/review', requireAuth, requireFeature('local_deals'), async (req: a
   if (!await checkAndIncrementUsage(req, res)) return;
   try { res.json(await writeReview(userId, month)); }
   catch (e: any) { failed(res, e, 'savings review'); }
+});
+
+// ── GET /api/deals/prices ── national fuel and food prices, and places near you
+// Public data (MBIE, Stats NZ, OpenStreetMap), so no plan needed.
+router.get('/prices', requireAuth, async (req: any, res) => {
+  const { data: p } = await supabase.from('local_deal_prefs').select('area').eq('user_id', req.user.id).maybeSingle();
+  const [fuel, food, places] = await Promise.all([
+    refreshFuel().catch(() => null), refreshFood().catch(() => null), p?.area ? placesNear(p.area).catch(() => null) : null,
+  ]);
+  res.json({ fuel, food, places });
 });
 
 export default router;
