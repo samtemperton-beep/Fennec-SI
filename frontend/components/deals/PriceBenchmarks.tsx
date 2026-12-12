@@ -79,7 +79,7 @@ const ago = (iso: string) => {
   const h = Math.round((Date.now() - Date.parse(iso)) / 3600_000)
   return h < 1 ? 'just now' : h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`
 }
-const OSM = <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>© OpenStreetMap contributors</a>
+const OSM = <><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>© OpenStreetMap contributors</a>; suburbs from LINZ (CC BY 4.0)</>
 
 /** A small line of weekly prices, with each week's price on hover. One series, so no legend. */
 function Trend({ points }: { points: { label: string; value: number }[] }) {

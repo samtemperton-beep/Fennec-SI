@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import ws from 'ws';
 import { getPlatformSettings } from '../middleware/auth';
+import { locateSuburb } from './linz';
 
 // Free public price data for Deals (deals_prices_migration.sql), cached so each
 // source is fetched rarely:
@@ -151,14 +152,15 @@ export async function refreshFood(force = false): Promise<FoodBenchmark | null> 
 // ── OpenStreetMap places near an area ───────────────────────────────────────
 // Every NZ fuel station and supermarket is in osm_places, loaded every few
 // months from the free OpenStreetMap NZ download (backend/scripts/
-// import-osm-places.js). Where a town or suburb is gets looked up once through
-// Nominatim (OpenStreetMap's own place search: at most one request a second,
-// results kept) and remembered in area_places.
+// import-osm-places.js). Where a town or suburb is gets looked up once, in LINZ's
+// NZ Suburbs and Localities (CC BY 4.0), or failing that Nominatim (OpenStreetMap's
+// place search: at most one request a second, results kept), and is remembered
+// in area_places.
 
 const areaKey = (a: string) => a.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
 let lastNominatim = 0;
 
-/** Where a town or suburb is, from area_places or a single Nominatim lookup. */
+/** Where a town or suburb is, from area_places or a single LINZ (else Nominatim) lookup. */
 export async function locateArea(area: string): Promise<{ label: string; lat: number; lon: number } | null> {
   const key = areaKey(area);
   if (!key) return null;
@@ -166,6 +168,15 @@ export async function locateArea(area: string): Promise<{ label: string; lat: nu
   if (have?.lat != null && have?.lon != null) return { label: have.label ?? area, lat: have.lat, lon: have.lon };
   // A place we couldn't find is tried again after a week, not on every page load.
   if (have && Date.now() - Date.parse(have.fetched_at) < 7 * DAY) return null;
+  if (process.env.LINZ_API_KEY) {
+    try {
+      const hit = await locateSuburb(area, process.env.LINZ_API_KEY);
+      if (hit) {
+        await supabase.from('area_places').upsert({ area_key: key, ...hit, fetched_at: new Date().toISOString() }, { onConflict: 'area_key' });
+        return hit;
+      }
+    } catch (e: any) { console.error('[prices] LINZ suburb lookup failed:', e?.message ?? e); }
+  }
   const wait = lastNominatim + 1100 - Date.now();
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   lastNominatim = Date.now();

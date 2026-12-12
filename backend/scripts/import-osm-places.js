@@ -6,7 +6,10 @@
 //      https://download.geofabrik.de/australia-oceania/new-zealand.html
 //   2. cd backend && npm install --no-save osm-pbf-parser
 //   3. node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf          (a dry run: counts and a sample)
-//      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --upload (writes to Supabase from backend/.env)
+//      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --upload (writes to Supabase; needs the
+//        service_role key as SUPABASE_SERVICE_KEY in backend/.env)
+//      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --csv places.csv  (or a CSV to import
+//        in Supabase → Table Editor → osm_places → Insert → Import data from CSV)
 //
 // Data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).
 // Fennec shows that credit wherever it lists these places.
@@ -17,6 +20,7 @@ const parseOSM = require('osm-pbf-parser');
 
 const file = process.argv[2];
 const upload = process.argv.includes('--upload');
+const csvOut = process.argv[process.argv.indexOf('--csv') + 1];
 if (!file || !fs.existsSync(file)) { console.error('Usage: node scripts/import-osm-places.js <new-zealand-latest.osm.pbf> [--upload]'); process.exit(1); }
 
 const kindOf = t => {
@@ -32,7 +36,8 @@ const row = (id, kind, t, lat, lon) => ({
 });
 
 async function* items(stopAtWays = false) {
-  const stream = fs.createReadStream(file).pipe(parseOSM());
+  // osm-pbf-parser uses an old stream library, so hand its output to a modern stream to iterate.
+  const stream = fs.createReadStream(file).pipe(parseOSM()).pipe(new (require('stream').PassThrough)({ objectMode: true }));
   for await (const batch of stream) {
     for (const it of batch) {
       if (stopAtWays && it.type !== 'node') { stream.destroy(); return; }
@@ -70,13 +75,26 @@ async function* items(stopAtWays = false) {
   console.log(`  ${nz.length} places: ${by('fuel')} fuel stations, ${by('supermarket')} supermarkets (${Math.round((Date.now() - t0) / 1000)}s)`);
   console.log('  sample:', nz.slice(0, 3));
 
-  if (!upload) { console.log('Dry run. Add --upload to write them to Supabase.'); return; }
+  if (process.argv.includes('--csv') && csvOut) {
+    const cols = ['id', 'kind', 'name', 'brand', 'street', 'suburb', 'city', 'lat', 'lon'];
+    const q = v => v === null || v === undefined ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+    fs.writeFileSync(csvOut, [cols.join(','), ...nz.map(p => cols.map(c => q(p[c])).join(','))].join('\n') + '\n');
+    console.log(`Wrote ${nz.length} rows to ${csvOut}`);
+    return;
+  }
+  if (!upload) { console.log('Dry run. Add --upload to write them to Supabase, or --csv <file>.'); return; }
   if (nz.length < 1000) { console.error('Fewer than 1000 places, which looks wrong. Not uploading.'); process.exit(1); }
   const { createClient } = require('@supabase/supabase-js');
-  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { realtime: { transport: require('ws') } });
   const stamp = new Date().toISOString();
   for (let i = 0; i < nz.length; i += 500) {
-    const { error } = await supabase.from('osm_places').upsert(nz.slice(i, i + 500).map(p => ({ ...p, updated_at: stamp })), { onConflict: 'id' });
+    let error = null;
+    for (let attempt = 1; attempt <= 4; attempt++) { // the odd network blip
+      try { ({ error } = await supabase.from('osm_places').upsert(nz.slice(i, i + 500).map(p => ({ ...p, updated_at: stamp })), { onConflict: 'id' })); }
+      catch (e) { error = { message: String(e?.cause?.message ?? e?.message ?? e) }; }
+      if (!error || !/fetch|network|timeout|ECONN|socket/i.test(error.message)) break;
+      await new Promise(r => setTimeout(r, attempt * 3000));
+    }
     if (error) { console.error('Upload failed:', error.message); process.exit(1); }
     process.stdout.write(`\r  uploaded ${Math.min(i + 500, nz.length)}/${nz.length}`);
   }

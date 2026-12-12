@@ -222,3 +222,48 @@ export async function valuationRollCoverage(key: string): Promise<{ code: number
     return { ...c, name: f[0]?.properties?.territorial_authority || `Council ${c.code}` };
   }));
 }
+
+// ── Where a suburb or town is (Deals) ───────────────────────────────────────
+//   113764 NZ Suburbs and Localities   multipolygon, field "shape"; name, major_name
+//   (the town or city), territorial_authority, population_estimate.
+
+const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 '\-]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** The middle of a suburb or town ("Mount Maunganui", "Ponsonby, Auckland"), or null if LINZ doesn't know it. */
+export async function locateSuburb(area: string, key: string): Promise<{ label: string; lat: number; lon: number } | null> {
+  const [name, within] = area.split(',').map(p => cql(plain(p ?? ''))).concat('');
+  if (!name) return null;
+  const by = (field: string) => `${field} ILIKE '${name}'`;
+  const filter = `(${by('name_ascii')} OR ${by('major_name_ascii')} OR ${by('additional_name_ascii')})` +
+    (within ? ` AND (major_name_ascii ILIKE '${within}' OR territorial_authority_ascii ILIKE '%${within}%')` : '');
+  const features = await getFeatures(key, {
+    typeNames: 'layer-113764', cql_filter: filter, count: '60',
+    propertyName: 'name,major_name,territorial_authority,population_estimate,name_ascii,shape',
+  });
+  if (!features.length) return null;
+  // The suburb itself if one has that name (the most populated, if several towns share it);
+  // otherwise the town or city, as one place made of all its suburbs.
+  const lc = name.toLowerCase();
+  const exact = features.filter(f => String(f.properties?.name_ascii ?? '').toLowerCase() === lc)
+    .sort((a, b) => (b.properties?.population_estimate ?? 0) - (a.properties?.population_estimate ?? 0));
+  const chosen = exact.length ? [exact[0]] : features;
+  let minLat = 90, maxLat = -90, minLon = 360, maxLon = -360;
+  const walk = (c: any): void => {
+    if (typeof c?.[0] === 'number') {
+      // NZ latitudes are -29 to -53 and longitudes past ±165, so the order is clear either way.
+      const [lat, raw] = Math.abs(c[0]) < 90 ? [c[0], c[1]] : [c[1], c[0]];
+      const lon = raw < 0 ? raw + 360 : raw; // the Chathams sit across 180°
+      if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+      if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+    } else if (Array.isArray(c)) c.forEach(walk);
+  };
+  chosen.forEach(f => walk(f.geometry?.coordinates));
+  if (minLat > maxLat) return null;
+  const p = chosen[0].properties ?? {};
+  const lon = (minLon + maxLon) / 2;
+  return {
+    label: exact.length ? [p.name, p.major_name && p.major_name !== p.name ? p.major_name : p.territorial_authority].filter(Boolean).join(', ') : String(p.major_name ?? p.name),
+    lat: Math.round((minLat + maxLat) / 2 * 1e5) / 1e5,
+    lon: Math.round((lon > 180 ? lon - 360 : lon) * 1e5) / 1e5,
+  };
+}
