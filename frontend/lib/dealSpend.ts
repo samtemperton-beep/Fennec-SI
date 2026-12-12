@@ -68,7 +68,15 @@ export function classify(description: string | null | undefined, category: strin
 
 /** "COUNTDOWN BAYFAIR 4021 TAURANGA" → "Countdown Bayfair" (for stores Fennec doesn't know). */
 function tidy(d: string) {
-  const words = d.replace(/[^A-Za-z&' ]+/g, ' ').trim().split(/\s+/).slice(0, 2)
+  // Two real words, keeping an & between them ("K & S DAIRY" → "K & S", not "K &").
+  const all = d.replace(/[^A-Za-z&' ]+/g, ' ').replace(/\s*&\s*/g, ' & ').trim().split(/\s+/).filter(w => w !== "'")
+  const words: string[] = []
+  for (const w of all) {
+    if (w === '&') { if (words.length) words.push(w); continue }
+    if (words.filter(x => x !== '&').length === 2) break
+    words.push(w)
+  }
+  while (words[words.length - 1] === '&') words.pop()
   return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ') || 'Other'
 }
 

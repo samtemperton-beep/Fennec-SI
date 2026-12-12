@@ -101,12 +101,13 @@ export default function DealsOverview() {
   const ideas: { title: string; body: string; href: string; yearly: number | null }[] = []
   if (spend) {
     const g = spend.byKind.grocery
-    const dearer = g.stores.filter(s => s.store === 'Woolworths' || s.store === 'New World').reduce((t, s) => t + s.total, 0)
+    const dearerStores = g.stores.filter(s => (s.store === 'Woolworths' || s.store === 'New World') && s.total > 0)
+    const dearer = dearerStores.reduce((t, s) => t + s.total, 0)
     const dearerMonthly = dearer / spend.days * 30.44
     if (dearerMonthly > 100) {
       const yearly = dearerMonthly * 12 * 0.05
       ideas.push({ title: `Try Pak'nSave for your big shops: about ${nzd(yearly)} a year`, href: '/app/deals/groceries', yearly,
-        body: `You spend about ${nzd(dearerMonthly)} a month at Woolworths and New World. Independent comparisons put Pak'nSave about 5–6% cheaper on the same items. Member prices and specials can close the gap, so compare your own list on Groceries.` })
+        body: `You spend about ${nzd(dearerMonthly)} a month at ${dearerStores.map(s => s.store).join(' and ')}. Independent comparisons put Pak'nSave about 5–6% cheaper on the same items. Member prices and specials can close the gap, so compare your own list on Groceries.` })
     }
     const f = spend.byKind.fuel
     if (f.perMonth > 0 && fuelAvg && found.fuel.cheapest && fuelAvg - found.fuel.cheapest > 0.03) {

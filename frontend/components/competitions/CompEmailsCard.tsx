@@ -118,7 +118,7 @@ export function CompEmailsCard({ address, myName }: { address: string | null; my
       </div>
 
       {rows === null ? <div style={{ padding: 16 }}><LoadingSpinner size={18} /></div> : sorted.length === 0 ? (
-        <p style={{ ...SUB, marginTop: 12 }}>{address ? 'No promoter emails yet. Enter with your +comps address and they’ll show up here.' : ''}</p>
+        <p style={{ ...SUB, marginTop: 12 }}>{address ? 'No promoter emails yet. Enter with your competitions address and they’ll show up here.' : ''}</p>
       ) : (
         <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column' }}>
           {sorted.map(s => {
