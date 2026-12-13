@@ -310,17 +310,29 @@ export async function suggestAddresses(typed: string, key: string, limit = 8): P
 export async function suggestSuburbs(typed: string, key: string, limit = 8) {
   const name = cql(plain(typed.split(',')[0] ?? ''));
   if (name.length < 2) return [];
-  const features = await getFeatures(key, {
-    typeNames: 'layer-113764', count: String(limit * 3),
-    propertyName: 'name,major_name,territorial_authority,population_estimate',
-    cql_filter: `name_ascii ILIKE '${name}%' OR major_name_ascii ILIKE '${name}%'`,
-  });
+  const lc = name.toLowerCase();
+  // Towns and cities aren't rows of their own (they're the major_name of their
+  // suburbs), so gather those separately and offer the town itself first.
+  const [subs, inTowns] = await Promise.all([
+    getFeatures(key, { typeNames: 'layer-113764', count: String(limit * 2), propertyName: 'name,major_name,territorial_authority,population_estimate', cql_filter: `name_ascii ILIKE '${name}%'` }),
+    getFeatures(key, { typeNames: 'layer-113764', count: '300', propertyName: 'major_name,territorial_authority,population_estimate', cql_filter: `major_name_ascii ILIKE '${name}%'` }),
+  ]);
+  const towns = new Map<string, { ta: string | null; pop: number }>();
+  for (const f of inTowns) {
+    const p = f.properties ?? {};
+    if (!p.major_name) continue;
+    const t = towns.get(p.major_name) ?? { ta: p.territorial_authority ?? null, pop: 0 };
+    t.pop += p.population_estimate ?? 0; towns.set(p.major_name, t);
+  }
+  const townRows = [...towns.entries()].sort((a, b) => b[1].pop - a[1].pop)
+    .map(([town, t]) => ({ suburb: town, town: null as string | null, territorial_authority: t.ta, pop: t.pop }));
+  const subRows = subs.map(f => f.properties ?? {}).map(p => ({
+    suburb: String(p.name ?? ''), town: p.major_name && p.major_name !== p.name ? String(p.major_name) : null,
+    territorial_authority: p.territorial_authority ?? null, pop: p.population_estimate ?? 0,
+  })).sort((a, b) => (a.suburb.toLowerCase() === lc ? 0 : 1) - (b.suburb.toLowerCase() === lc ? 0 : 1) || b.pop - a.pop);
   const seen = new Set<string>();
-  return features.map(f => f.properties ?? {})
-    // Places whose own name matches first (a town itself before its suburbs), then the biggest.
-    .sort((a, b) => (String(a.name ?? '').toLowerCase().startsWith(name.toLowerCase()) ? 0 : 1) - (String(b.name ?? '').toLowerCase().startsWith(name.toLowerCase()) ? 0 : 1)
-      || (b.population_estimate ?? 0) - (a.population_estimate ?? 0))
-    .map(p => ({ suburb: String(p.name ?? ''), town: p.major_name && p.major_name !== p.name ? String(p.major_name) : null, territorial_authority: p.territorial_authority ?? null }))
-    .filter(s => { const k = `${s.suburb}|${s.town}`; if (seen.has(k)) return false; seen.add(k); return true; })
-    .slice(0, limit);
+  return [...townRows, ...subRows]
+    .filter(s => { const k = s.town ? `${s.suburb}|${s.town}` : s.suburb; if (seen.has(k) || (s.town === null && seen.has(`${s.suburb}|`))) return false; seen.add(k); return true; })
+    .slice(0, limit)
+    .map(({ suburb, town, territorial_authority }) => ({ suburb, town, territorial_authority }));
 }
