@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup, IconCopy } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -75,6 +75,7 @@ const SECTIONS = {
           { href: '/app/finance/kiwisaver',    label: 'KiwiSaver',    icon: IconPigMoney },
           { href: '/app/finance/homeloan',     label: 'Property',     icon: IconHome, also: ['/app/finance/rental'] },
           { href: '/app/finance/insurance',    label: 'Insurance',    icon: IconShieldCheck },
+          { href: '/app/finance/mirrors',      label: 'Mirrors',      icon: IconCopy },
         ],
       },
     ],

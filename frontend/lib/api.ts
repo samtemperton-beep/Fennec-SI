@@ -334,6 +334,14 @@ export const api = {
     apiFetch('/api/deals/fuel-reports', { method: 'POST', body: JSON.stringify(r) }),
   deleteFuelReport: (id: string): Promise<unknown> =>
     apiFetch(`/api/deals/fuel-reports/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  mirrors: (): Promise<unknown> =>
+    apiFetch('/api/mirrors'),
+  addMirror: (m: { name: string; levers: unknown }): Promise<unknown> =>
+    apiFetch('/api/mirrors', { method: 'POST', body: JSON.stringify(m) }),
+  updateMirror: (id: string, m: { name?: string; levers?: unknown; restart?: boolean }): Promise<unknown> =>
+    apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(m) }),
+  removeMirror: (id: string): Promise<unknown> =>
+    apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   communityDeals: (): Promise<unknown> =>
     apiFetch('/api/deals/community'),
   shareDeal: (d: Record<string, unknown>): Promise<{ id: string }> =>

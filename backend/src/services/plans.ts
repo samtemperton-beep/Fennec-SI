@@ -12,7 +12,7 @@ export type PlanFeature =
   | 'ipo' | 'deep_dive' | 'draft_post' | 'inbox' | 'business' | 'verified' | 'partner'
   | 'deals' | 'competitions' | 'local_deals';
 
-export type PlanLimit = 'daily_ai_calls' | 'holdings' | 'discover_results';
+export type PlanLimit = 'daily_ai_calls' | 'holdings' | 'discover_results' | 'mirrors';
 
 // Free gets enough to run their money in Fennec and see what the AI can do.
 // Premium adds the extras: research, Gmail bills, the business tools and a
@@ -41,6 +41,7 @@ export const PLAN_LIMITS: Record<PlanLimit, { label: string; desc: string; defau
   daily_ai_calls:   { label: 'AI calls per day',  desc: 'Each AI answer or analysis counts as one', defaults: { free: 10, premium: 0 } },
   holdings:         { label: 'Holdings tracked',  desc: 'Stocks in the portfolio',                  defaults: { free: 10, premium: 0 } },
   discover_results: { label: 'Discover results',  desc: 'Picks shown out of 6',                     defaults: { free: 2,  premium: 0 } },
+  mirrors:          { label: 'Mirrors',           desc: 'Copies of your money with different choices', defaults: { free: 1, premium: 5 } },
 };
 
 const tierOf = (isPremium: boolean): Tier => (isPremium ? 'premium' : 'free');
