@@ -1,11 +1,13 @@
 import { suggestAddresses, suggestSuburbs } from './linz';
+import { postcodeAt } from './postcodes';
 
 // Address suggestions as people type (competition entry details, Home Loan,
 // Deals area, invoice addresses).
 //
 // Uses LINZ's official NZ address and suburb lists (the LINZ_API_KEY Fennec
-// already has). LINZ has no postcodes (NZ Post licenses those), so the postcode
-// is left for the person to type. If GOOGLE_PLACES_API_KEY is set on the server,
+// already has). LINZ has no postcodes (NZ Post licenses those), so a likely one
+// comes from the nearest OpenStreetMap places with one (services/postcodes.ts),
+// for the person to check. If GOOGLE_PLACES_API_KEY is set on the server,
 // Google Places (New) is used for street addresses instead, which includes
 // postcodes. Suburbs always come from LINZ.
 
@@ -65,7 +67,7 @@ export async function suggest(q: string, kind: 'address' | 'suburb', session: st
   if (!linz) throw new AddressLookupError("Suggestions aren't set up yet.");
   return (await suggestAddresses(typed, linz)).map(a => ({
     id: a.full, label: a.full,
-    parts: { full: a.full, street: a.street, suburb: a.suburb, town: a.town, region: regionOf(a.territorial_authority), postcode: null, lat: a.lat, lon: a.lon },
+    parts: { full: a.full, street: a.street, suburb: a.suburb, town: a.town, region: regionOf(a.territorial_authority), postcode: postcodeAt(a.lat, a.lon), lat: a.lat, lon: a.lon },
   }));
 }
 

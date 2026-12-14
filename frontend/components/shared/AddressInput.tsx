@@ -77,7 +77,7 @@ export function AddressInput({ value, onChange, onPick, kind = 'address', placeh
               {s.label}
             </li>
           ))}
-          <li aria-hidden style={{ padding: '4px 9px', fontSize: 10, color: 'var(--text2)' }}>{items.some(s => s.id.startsWith('g:')) ? 'Powered by Google' : 'Addresses from LINZ (CC BY 4.0)'}</li>
+          <li aria-hidden style={{ padding: '4px 9px', fontSize: 10, color: 'var(--text2)' }}>{items.some(s => s.id.startsWith('g:')) ? 'Powered by Google' : 'Addresses from LINZ (CC BY 4.0); postcodes estimated from © OpenStreetMap contributors, so please check'}</li>
         </ul>
       )}
     </div>

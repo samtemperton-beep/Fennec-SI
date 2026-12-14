@@ -8,6 +8,8 @@
 //   3. node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf          (a dry run: counts and a sample)
 //      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --upload (writes to Supabase; needs the
 //        service_role key as SUPABASE_SERVICE_KEY in backend/.env)
+//      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --sql refresh.sql  (one SQL file to paste
+//        into Supabase → SQL Editor: adds and updates every place, and removes ones gone from OpenStreetMap)
 //      node scripts/import-osm-places.js path/to/new-zealand-latest.osm.pbf --csv places.csv  (or a CSV to import
 //        in Supabase → Table Editor → osm_places → Insert → Import data from CSV)
 //
@@ -82,7 +84,25 @@ async function* items(stopAtWays = false) {
     console.log(`Wrote ${nz.length} rows to ${csvOut}`);
     return;
   }
-  if (!upload) { console.log('Dry run. Add --upload to write them to Supabase, or --csv <file>.'); return; }
+  const sqlOut = process.argv.includes('--sql') ? process.argv[process.argv.indexOf('--sql') + 1] : null;
+  if (sqlOut) {
+    if (nz.length < 1000) { console.error('Fewer than 1000 places, which looks wrong. Not writing.'); process.exit(1); }
+    const cols = ['id', 'kind', 'name', 'brand', 'street', 'suburb', 'city', 'lat', 'lon'];
+    const lit = v => v === null || v === undefined ? 'null' : typeof v === 'number' ? String(v) : "'" + String(v).replace(/'/g, "''") + "'";
+    const stamp = new Date().toISOString();
+    const parts = [`-- OpenStreetMap places refresh, ${stamp.slice(0, 10)} (${nz.length} places). Data © OpenStreetMap contributors, ODbL.`, 'begin;'];
+    for (let i = 0; i < nz.length; i += 1000) {
+      parts.push(`insert into public.osm_places (${cols.join(', ')}, updated_at) values\n` +
+        nz.slice(i, i + 1000).map(p => `(${cols.map(c => lit(p[c])).join(', ')}, '${stamp}')`).join(',\n') +
+        `\non conflict (id) do update set ${cols.slice(1).map(c => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at;`);
+    }
+    // Places gone from OpenStreetMap since the last import.
+    parts.push(`delete from public.osm_places where updated_at < '${stamp}';`, 'commit;', 'select kind, count(*) from public.osm_places group by kind;');
+    fs.writeFileSync(sqlOut, parts.join('\n') + '\n');
+    console.log(`Wrote ${nz.length} places to ${sqlOut} (${Math.round(fs.statSync(sqlOut).size / 1024)} KB)`);
+    return;
+  }
+  if (!upload) { console.log('Dry run. Add --upload to write them to Supabase, --sql <file> or --csv <file>.'); return; }
   if (nz.length < 1000) { console.error('Fewer than 1000 places, which looks wrong. Not uploading.'); process.exit(1); }
   const { createClient } = require('@supabase/supabase-js');
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { realtime: { transport: require('ws') } });
