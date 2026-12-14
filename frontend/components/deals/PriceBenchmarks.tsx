@@ -215,6 +215,18 @@ export function NearbySupermarkets({ prices }: { prices: Prices | null }) {
   )
 }
 
+/** Fuel stations near you, from OpenStreetMap. */
+export function NearbyStations({ prices }: { prices: Prices | null }) {
+  const s = prices?.places?.fuel ?? []
+  if (!s.length) return null
+  return (
+    <p style={{ ...SUB, fontSize: 12, marginBottom: 20 }}>
+      <IconMapPin size={12} style={{ verticalAlign: -1 }} /> <b>Stations near {prices!.places!.label}:</b>{' '}
+      {s.slice(0, 10).map(p => `${placeLabel(p)}${p.km !== undefined ? ` (${p.km} km)` : ''}`).join(' · ')}. <span style={{ fontSize: 10 }}>{OSM}</span>
+    </p>
+  )
+}
+
 /** Prices Fennec users saw near you, and a form to add one. */
 export function FuelReports({ prices, fuelType, areaAverage, onChange }: {
   prices: Prices | null; fuelType: '91' | '95' | '98' | 'diesel'; areaAverage: number | null; onChange: () => void

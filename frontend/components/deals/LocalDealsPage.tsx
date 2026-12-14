@@ -8,7 +8,7 @@ import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { STORE_NAMES } from '@/lib/dealSpend'
 import { useDealSpend } from './useDealSpend'
-import { usePrices, FuelBenchmark, FoodBenchmark, FuelReports, NearbySupermarkets } from './PriceBenchmarks'
+import { usePrices, FuelBenchmark, FoodBenchmark, FuelReports, NearbySupermarkets, NearbyStations } from './PriceBenchmarks'
 import { ShareDealForm, type SharePrefill } from './CommunityDeals'
 import { AddressInput } from '@/components/shared/AddressInput'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving } from './shared'
@@ -269,6 +269,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
 
       {/* The search's summary */}
       {kind === 'fuel' && <FuelBenchmark prices={prices} fuelType={p.fuel_type} />}
+      {kind === 'fuel' && <NearbyStations prices={prices} />}
       {kind === 'fuel' && p.area && <FuelReports prices={prices} fuelType={p.fuel_type} areaAverage={p.fuel_summary?.area_average ?? null} onChange={reloadPrices} />}
       {kind === 'grocery' && <NearbySupermarkets prices={prices} />}
       {kind === 'grocery' && <FoodBenchmark prices={prices} staples={p.staples} />}
@@ -315,7 +316,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
       {/* What was found */}
       {live.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: 40 }}>
-          <p style={{ color: 'var(--text2)', fontSize: 14 }}>{last ? 'Nothing current right now. Fennec searches again soon, or search now.' : COPY[kind].empty}</p>
+          <p style={{ color: 'var(--text2)', fontSize: 14 }}>{last ? 'Nothing current right now. Fennec searches again soon, or search now.' : kind === 'fuel' && p.area ? 'No search yet. Fennec searches twice a week, or press Search now.' : COPY[kind].empty}</p>
         </div>
       ) : (
         <>
