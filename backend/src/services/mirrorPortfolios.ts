@@ -19,7 +19,8 @@ export interface PortfolioRow { id: string; name: string; holdings: { symbol: st
 export function toSymbol(raw: unknown, market?: unknown): string | null {
   let s = String(raw ?? '').trim().toUpperCase();
   if (!/\.[A-Z]{1,3}$/.test(s) && (market === 'NZX' || market === 'ASX')) s = yahooSymbol(s, String(market));
-  return /^[A-Z0-9][A-Z0-9.\-^=]{0,15}$/.test(s) ? s : null;
+  // US, NZX (.NZ) and ASX (.AX) only: prices are converted to NZD from USD, AUD or NZD.
+  return /^[A-Z0-9][A-Z0-9\-]{0,11}(\.(NZ|AX))?$/.test(s) ? s : null;
 }
 
 export function cleanHoldings(raw: unknown): { symbol: string; weight: number }[] {

@@ -30,6 +30,8 @@ const CARD: React.CSSProperties = { background: 'var(--surface)', border: '1px s
 const CHIP: React.CSSProperties = { ...BTN, background: 'var(--surface2)', border: '1px solid var(--border)', padding: '4px 9px', fontSize: 12 }
 const pct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1)}%`
 const tone = (n: number) => (n > 0.05 ? 'var(--green)' : n < -0.05 ? 'var(--red)' : 'var(--text2)')
+// Fennec prices US, NZX and ASX listings, so other exchanges are left out of search results.
+const SUPPORTED = /^[A-Z0-9][A-Z0-9\-]{0,11}(\.(NZ|AX))?$/
 const symbolOf = (ticker: string, market?: string | null) =>
   /\.[A-Z]{1,3}$/i.test(ticker) ? ticker.toUpperCase() : `${ticker.toUpperCase()}${market === 'NZX' ? '.NZ' : market === 'ASX' ? '.AX' : ''}`
 
@@ -194,7 +196,14 @@ function Builder({ initial, onCancel, onSaved }: { initial: { id: string | null;
     if (q.trim().length < 2) { setResults([]); setSearching(false); return }
     setSearching(true)
     timer.current = setTimeout(async () => {
-      try { setResults(await api.searchStocks(q.trim())) } catch { setResults([]) }
+      const ok = (r: { ticker: string; name: string; exchange: string }[]) => r.filter(x => SUPPORTED.test(x.ticker.toUpperCase()))
+      try {
+        let found = ok(await api.searchStocks(q.trim()))
+        // The search wants whole names ("fisher paykel" finds nothing), so try the first word too.
+        const first = q.trim().split(/\s+/)[0]
+        if (!found.length && first.length >= 2 && first !== q.trim()) found = ok(await api.searchStocks(first))
+        setResults(found)
+      } catch { setResults([]) }
       setSearching(false)
     }, 300)
   }
@@ -246,9 +255,9 @@ function Builder({ initial, onCancel, onSaved }: { initial: { id: string | null;
           <IconSearch size={14} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text2)' }} />
           <input value={query} onChange={e => search(e.target.value)} placeholder="Name or code, e.g. Fisher & Paykel or VOO" style={{ ...inp, paddingLeft: 30 }} aria-label="Search shares and funds" />
         </div>
-        {(results.length > 0 || searching) && (
+        {query.trim().length >= 2 && (
           <div role="listbox" style={{ position: 'absolute', zIndex: 5, left: 0, right: 0, marginTop: 4, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 9, boxShadow: 'var(--sh)', overflow: 'hidden' }}>
-            {searching && !results.length && <p style={{ ...SUB, padding: '9px 12px' }}>Searching…</p>}
+            {!results.length && <p style={{ ...SUB, padding: '9px 12px' }}>{searching ? 'Searching…' : 'No US, NZX or ASX shares or funds found. Try the code, e.g. FPH.'}</p>}
             {results.map(r => {
               const s = symbolOf(r.ticker)
               return (
