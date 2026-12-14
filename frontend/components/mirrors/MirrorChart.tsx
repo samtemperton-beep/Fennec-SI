@@ -32,7 +32,8 @@ function niceTicks(lo: number, hi: number, count = 4) {
   return ticks
 }
 
-export function MirrorChart({ series }: { series: ChartSeries[] }) {
+/** `baseline` names the zero line (you, by default); `label` describes the chart for screen readers. */
+export function MirrorChart({ series, baseline = 'You', label = 'How far ahead or behind you each mirror is, over time' }: { series: ChartSeries[]; baseline?: string; label?: string }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(720)
   const [hover, setHover] = useState<number | null>(null)
@@ -62,7 +63,7 @@ export function MirrorChart({ series }: { series: ChartSeries[] }) {
   if (dates.length < 2) return null
 
   // End labels, pushed apart so they never overlap.
-  const ends = [{ id: 'you', name: 'You', color: 'var(--text2)', v: 0 }, ...series.map(s => ({ id: s.id, name: s.name, color: s.color, v: s.points[s.points.length - 1].delta }))]
+  const ends = [{ id: 'you', name: baseline, color: 'var(--text2)', v: 0 }, ...series.map(s => ({ id: s.id, name: s.name, color: s.color, v: s.points[s.points.length - 1].delta }))]
     .map(e => ({ ...e, ly: y(e.v) }))
     .sort((a, b) => a.ly - b.ly)
   for (let i = 1; i < ends.length; i++) if (ends[i].ly - ends[i - 1].ly < 15) ends[i].ly = ends[i - 1].ly + 15
@@ -97,11 +98,11 @@ export function MirrorChart({ series }: { series: ChartSeries[] }) {
     <div ref={wrap} style={{ position: 'relative', width: '100%' }}>
       {narrow && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 12, marginBottom: 6 }}>
-          <span><span style={{ color: 'var(--text2)' }}>- -</span> You</span>
+          <span><span style={{ color: 'var(--text2)' }}>- -</span> {baseline}</span>
           {series.map(s => <span key={s.id}><span style={{ color: s.color }}>●</span> {s.name}</span>)}
         </div>
       )}
-      <svg width={w} height={H} role="img" aria-label="How far ahead or behind you each mirror is, over time" style={{ display: 'block', overflow: 'visible' }}>
+      <svg width={w} height={H} role="img" aria-label={label} style={{ display: 'block', overflow: 'visible' }}>
         {ticks.map(t => (
           <g key={t}>
             <line x1={PAD.left} x2={w - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth={1} />

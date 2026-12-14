@@ -1,13 +1,14 @@
 'use client'
 export const dynamic = 'force-dynamic'
 import { useEffect, useState, useRef } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { SignalBadge } from '@/components/shared/SignalBadge'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { Modal } from '@/components/shared/Modal'
 import { fmtCurrency, fmtPct, fmtLarge, fmt } from '@/lib/utils'
-import { IconPlus, IconBrain, IconRefresh, IconTrash, IconArrowRight, IconCamera, IconChevronUp, IconChevronDown, IconSelector, IconExternalLink, IconChartLine } from '@tabler/icons-react'
+import { IconPlus, IconBrain, IconRefresh, IconTrash, IconArrowRight, IconCamera, IconChevronUp, IconChevronDown, IconSelector, IconExternalLink, IconChartLine, IconCopy } from '@tabler/icons-react'
 import { toast } from 'sonner'
 import { getBrokerById, getStockUrl, type Broker } from '@/lib/brokers'
 import { StockDetailModal } from '@/components/shared/StockDetailModal'
@@ -294,6 +295,9 @@ export default function WatchlistPage() {
           <button onClick={() => items.forEach(i => analyzeItem(i))} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 10, background: 'var(--primary-light)', border: '1px solid var(--primary)', color: 'var(--primary)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
             <IconBrain size={13} /> Analyze All
           </button>
+          <Link href="/app/mirror-portfolios?new=1" title="Pick shares from your watchlist and see how they'd have done against yours" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)', textDecoration: 'none', fontSize: 12, fontWeight: 600, boxShadow: 'var(--sh)' }}>
+            <IconCopy size={13} /> Mirror portfolio
+          </Link>
           <button onClick={() => setScreenshotOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', fontSize: 12, fontWeight: 600, cursor: 'pointer', boxShadow: 'var(--sh)' }}>
             <IconCamera size={13} /> Import
           </button>

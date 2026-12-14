@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import { IconCopy, IconPlus, IconTrash, IconPencil, IconRefresh, IconTrophy, IconInfoCircle, IconX, IconRocket, IconBulb } from '@tabler/icons-react'
 import { api } from '@/lib/api'
@@ -17,7 +19,8 @@ import { MirrorIdeas } from './MirrorIdeas'
 // you from the day it started. Worked out in backend/src/services/mirrors.ts.
 
 export interface Levers {
-  investments?: { replace: boolean; holdings: { symbol: string; weight: number }[] }
+  /** `portfolio`: the mirror portfolio (Investing) its shares were copied from; a label only. */
+  investments?: { replace: boolean; holdings: { symbol: string; weight: number }[]; portfolio?: string }
   spending?: { category_id: string; name: string; change_pct: number }[]
   spare?: { to: 'cash' | 'savings' | 'term_deposit' | 'mortgage' | 'invest'; monthly: number; rate?: number; symbol?: string }
   kiwisaver?: { fund?: string; employee_rate?: number; voluntary_monthly?: number }
@@ -33,6 +36,7 @@ export interface Setup {
   you_now: { date: string; total: number } | null
 }
 interface Data { mirrors: Mirror[]; setup: Setup; limit: number; premium: boolean }
+type SavedPortfolio = { id: string; name: string; holdings: { symbol: string; weight: number }[] }
 
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)']
 const FUNDS: Record<string, string> = { conservative: 'Conservative', balanced: 'Balanced', growth: 'Growth', aggressive: 'Aggressive' }
@@ -45,7 +49,7 @@ const CARD: React.CSSProperties = { background: 'var(--surface)', border: '1px s
 
 function summary(l: Levers): string[] {
   const out: string[] = []
-  if (l.investments?.replace) out.push(`Shares: ${l.investments.holdings.map(h => `${h.symbol}${l.investments!.holdings.length > 1 ? ` ${h.weight}%` : ''}`).join(', ')}`)
+  if (l.investments?.replace) out.push(`Shares: ${l.investments.portfolio ? `${l.investments.portfolio} — ` : ''}${l.investments.holdings.map(h => `${h.symbol}${l.investments!.holdings.length > 1 ? ` ${h.weight}%` : ''}`).join(', ')}`)
   for (const s of l.spending ?? []) out.push(`${s.name} ${s.change_pct > 0 ? '+' : '−'}${Math.abs(s.change_pct)}%`)
   if (l.spare && l.spare.to !== 'cash') {
     const what = l.spare.to === 'invest' ? (l.spare.symbol ?? 'its shares') : SPARE_TO[l.spare.to].toLowerCase()
@@ -64,9 +68,22 @@ export function MirrorsPage() {
   const [editing, setEditing] = useState<{ id: string | null; name: string; levers: Levers } | null>(null)
   const [realFor, setRealFor] = useState<string | null>(null)
   const [showIdeas, setShowIdeas] = useState(false)
+  const params = useSearchParams()
+  const opened = useRef(false)
 
   const load = () => api.mirrors().then(d => { setData(d as Data); setError(null) }, (e: Error) => setError(e.message))
   useEffect(() => { load() }, [])
+  // From Investing → Mirror portfolios: "Test in a mirror" opens the editor with that portfolio's shares.
+  useEffect(() => {
+    const id = params.get('portfolio')
+    if (!id || !data || opened.current) return
+    opened.current = true
+    if (data.limit > 0 && data.mirrors.length >= data.limit) { toast.error('Remove a mirror first, or change one to use this portfolio.'); return }
+    api.mirrorPortfolios(true).then((r: any) => {
+      const p = (r.portfolios as SavedPortfolio[]).find(x => x.id === id)
+      if (p) setEditing({ id: null, name: p.name, levers: { investments: { replace: true, holdings: p.holdings, portfolio: p.name } } })
+    }, () => {})
+  }, [params, data])
 
   if (error && !data) return <div style={CARD}><p style={H2}>Mirrors</p><p style={{ ...SUB, marginTop: 6 }}>{error}</p></div>
   if (!data) return <LoadingSpinner />
@@ -239,6 +256,8 @@ function MirrorEditor({ setup, initial, onCancel, onSaved }: {
   const [code, setCode] = useState('')
   const [codeFor, setCodeFor] = useState<'portfolio' | 'spare'>('portfolio')
   const [listings, setListings] = useState<{ symbol: string; name: string; market: string }[] | null>(null)
+  const [portfolios, setPortfolios] = useState<SavedPortfolio[]>([])
+  useEffect(() => { api.mirrorPortfolios(true).then((r: any) => setPortfolios(r.portfolios ?? []), () => {}) }, [])
 
   const holdings = L.investments?.holdings ?? []
   const spare = L.spare ?? { to: 'cash' as const, monthly: 0 }
@@ -317,6 +336,16 @@ function MirrorEditor({ setup, initial, onCancel, onSaved }: {
         ? `Start with the same dollars as your shares today (${setup.holdings.map(h => h.symbol).join(', ')}), spread differently. Leave empty to keep yours.`
         : 'Shares or funds for the mirror. You have no holdings in Fennec yet, so this only matters if it invests spare money below.', (
         <>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+            {portfolios.length > 0 ? (
+              <select value={portfolios.find(p => p.name === L.investments?.portfolio)?.id ?? ''} aria-label="Start from one of your mirror portfolios" style={{ ...inp, width: 260 }}
+                onChange={e => { const p = portfolios.find(x => x.id === e.target.value); setL({ ...L, investments: p ? { replace: true, holdings: p.holdings, portfolio: p.name } : L.investments ? { replace: true, holdings: L.investments.holdings } : undefined }) }}>
+                <option value="">{L.investments ? 'Your own picks' : 'Use one of your mirror portfolios…'}</option>
+                {portfolios.map(p => <option key={p.id} value={p.id}>{p.name} ({p.holdings.map(h => h.symbol).join(', ')})</option>)}
+              </select>
+            ) : <span style={SUB}>Tip: make a mirror portfolio from your watchlist or a search, then use it here.</span>}
+            <Link href="/app/mirror-portfolios" style={{ ...SUB, color: 'var(--primary)' }}>Mirror portfolios</Link>
+          </div>
           {holdings.map((h, i) => (
             <div key={h.symbol} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <span style={{ fontWeight: 700, width: 90 }}>{h.symbol}</span>

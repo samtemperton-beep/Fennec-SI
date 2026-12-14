@@ -48,6 +48,7 @@ const SECTIONS = {
           { href: '/app/top10',         label: "Today's Picks",  icon: IconStar },
           { href: '/app/opportunities', label: 'Discover',       icon: IconBrain },
           { href: '/app/watchlist',     label: 'Watchlist',      icon: IconEye },
+          { href: '/app/mirror-portfolios', label: 'Mirror portfolios', icon: IconCopy },
         ],
       },
       {

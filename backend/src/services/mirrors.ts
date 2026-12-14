@@ -25,7 +25,8 @@ import { getNetWorthHistory } from './networth';
 // changes use the guide returns on the KiwiSaver page (an estimate, and labelled).
 
 export interface MirrorLevers {
-  investments?: { replace: boolean; holdings: { symbol: string; weight: number }[] };
+  /** `portfolio`: the name of the mirror portfolio it was copied from (a label only). */
+  investments?: { replace: boolean; holdings: { symbol: string; weight: number }[]; portfolio?: string };
   spending?: { category_id: string; name: string; change_pct: number }[];
   spare?: { to: 'cash' | 'savings' | 'term_deposit' | 'mortgage' | 'invest'; monthly: number; rate?: number; symbol?: string };
   kiwisaver?: { fund?: string; employee_rate?: number; voluntary_monthly?: number };
@@ -82,7 +83,11 @@ export function cleanLevers(raw: any): MirrorLevers {
       .map((h: any) => ({ symbol: String(h?.symbol ?? '').trim().toUpperCase().slice(0, 16), weight: Math.max(0, Math.min(100, num(h?.weight))) }))
       .filter((h: any) => /^[A-Z0-9][A-Z0-9.\-^=]{0,15}$/.test(h.symbol) && h.weight > 0)
       .slice(0, 10);
-    if (holdings.length) out.investments = { replace: inv.replace !== false, holdings };
+    if (holdings.length) {
+      out.investments = { replace: inv.replace !== false, holdings };
+      const label = String(inv.portfolio ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (label) out.investments.portfolio = label;
+    }
   }
   if (Array.isArray(raw?.spending)) {
     const spending = raw.spending

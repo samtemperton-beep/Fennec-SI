@@ -342,6 +342,14 @@ export const api = {
     apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(m) }),
   mirrorIdeas: (wish?: string): Promise<{ ideas: { name: string; why: string; levers: unknown }[] }> =>
     apiFetch('/api/mirrors/ideas', { method: 'POST', body: JSON.stringify({ wish }) }),
+  mirrorPortfolios: (lite = false): Promise<unknown> =>
+    apiFetch(`/api/mirrors/portfolios${lite ? '?lite=1' : ''}`),
+  addMirrorPortfolio: (p: { name: string; holdings: { symbol: string; weight: number }[] }): Promise<unknown> =>
+    apiFetch('/api/mirrors/portfolios', { method: 'POST', body: JSON.stringify(p) }),
+  updateMirrorPortfolio: (id: string, p: { name?: string; holdings?: { symbol: string; weight: number }[] }): Promise<unknown> =>
+    apiFetch(`/api/mirrors/portfolios/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(p) }),
+  removeMirrorPortfolio: (id: string): Promise<unknown> =>
+    apiFetch(`/api/mirrors/portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   removeMirror: (id: string): Promise<unknown> =>
     apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   communityDeals: (): Promise<unknown> =>
