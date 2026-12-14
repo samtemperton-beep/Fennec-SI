@@ -69,8 +69,18 @@ export function MirrorChart({ series }: { series: ChartSeries[] }) {
   const overflow = ends.length ? ends[ends.length - 1].ly - (H - PAD.bottom) : 0
   if (overflow > 0) for (const e of ends) e.ly -= overflow
 
-  const xLabels = dates.length <= 7 ? dates : dates.filter((_, i) => i % Math.ceil(dates.length / 6) === 0 || i === dates.length - 1)
   const spansYears = dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4)
+  // First and last dates always; others only where there's room (about 7px a character).
+  const labelW = (d: string, i: number) => dateLabel(d, spansYears && (i === 0 || i === dates.length - 1)).length * 7
+  const last = dates.length - 1
+  const xLabels: string[] = [dates[0]]
+  let edge = x(dates[0]) + labelW(dates[0], 0)
+  const lastStart = x(dates[last]) - labelW(dates[last], last)
+  for (let i = 1; i < last; i++) {
+    const half = labelW(dates[i], i) / 2
+    if (x(dates[i]) - half > edge + 10 && x(dates[i]) + half < lastStart - 10) { xLabels.push(dates[i]); edge = x(dates[i]) + half }
+  }
+  if (last > 0) xLabels.push(dates[last])
 
   function move(e: React.PointerEvent<SVGRectElement>) {
     const r = (e.target as SVGRectElement).getBoundingClientRect()

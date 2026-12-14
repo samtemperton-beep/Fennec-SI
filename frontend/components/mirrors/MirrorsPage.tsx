@@ -183,13 +183,13 @@ export function MirrorsPage() {
         return (
           <div key={m.id} style={{ ...CARD, borderLeft: `4px solid ${colorOf(m.id)}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <div>
+              <div style={{ flex: '1 1 260px' }}>
                 <p style={H2}>{m.name}</p>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {summary(m.levers).map(s => <span key={s} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 99, background: 'var(--surface2)', color: 'var(--text2)', fontWeight: 600 }}>{s}</span>)}
                 </div>
               </div>
-              <div style={{ textAlign: 'right' }}>
+              <div style={{ textAlign: 'right', marginLeft: 'auto' }}>
                 <div style={{ fontFamily: 'Syne, sans-serif', fontWeight: 800, fontSize: 22, color: tone(run.delta) }}>{signed(run.delta)}</div>
                 <div style={{ ...SUB, fontSize: 11 }}>
                   {run.delta > 0.5 ? 'ahead of you' : run.delta < -0.5 ? 'behind you' : 'level with you'} {mode === 'replay' ? 'over 12 months' : `since ${niceDate(m.started_on)}`}

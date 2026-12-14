@@ -220,7 +220,7 @@ async function loadFacts(sb: SupabaseClient, userId: string, from: string): Prom
 
   return {
     spendByDay,
-    categories: cats.filter(c => c.scope === 'household' && c.kind !== 'income').map(c => ({ id: c.id, name: c.name, kind: c.kind })),
+    categories: cats.filter(c => c.scope === 'household' && c.kind !== 'income' && !/withholding tax/i.test(c.name)).map(c => ({ id: c.id, name: c.name, kind: c.kind })),
     holdings: (holdingsRes.data ?? []).map((h: any) => ({ code: String(h.ticker), market: String(h.market || 'US'), shares: num(h.shares) })).filter(h => h.shares > 0),
     ks: ksRes.data ?? null,
     loan: loanRes.data ?? null,
