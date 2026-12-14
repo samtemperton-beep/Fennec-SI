@@ -3,6 +3,7 @@ import { Resend } from 'resend';
 import ws from 'ws';
 import { escapeHtml } from './adminEmail';
 import { notifyBuddies, refreshFor } from './rewards';
+import { checkMirrors, usersWithMirrors } from './mirrorAlerts';
 
 // One place that writes notifications and emails them (notifications_migration.sql).
 //
@@ -34,6 +35,7 @@ export interface NotifyPrefs {
   rental_alerts: boolean
   insurance_alerts: boolean
   deal_alerts: boolean; competition_alerts: boolean
+  mirror_alerts: boolean
   muted_tickers: string[]
   email_mode: EmailMode; weekly_summary: boolean
   digest_sent_on?: string | null; weekly_sent_on?: string | null
@@ -49,6 +51,7 @@ export const DEFAULT_PREFS: NotifyPrefs = {
   rental_alerts: true,
   insurance_alerts: true,
   deal_alerts: true, competition_alerts: true,
+  mirror_alerts: true,
   muted_tickers: [],
   email_mode: 'off', weekly_summary: false,
 };
@@ -426,6 +429,14 @@ export async function notificationTick() {
       for (const id of ids) {
         try { made += await checkMoney(id, pOf(id)); made += await refreshFor(id, pOf(id)); }
         catch (e: any) { console.error(`[notify] money check ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+      }
+      // Mirrors: once each morning (the races move with yesterday's prices and spending).
+      if (morning) {
+        for (const id of await usersWithMirrors(supabase)) {
+          if (!pOf(id).mirror_alerts) continue;
+          try { made += await checkMirrors(supabase, id, now.date, now.weekday === 'Mon', (u, n) => notify(u, n)); }
+          catch (e: any) { console.error(`[notify] mirrors ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+        }
       }
       if (made) console.log(`[notify] ${made} money notification(s)`);
     }

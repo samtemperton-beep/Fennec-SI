@@ -73,6 +73,8 @@ router.patch('/:id', requireAuth, async (req: any, res) => {
   }
   if (req.body?.levers !== undefined) patch.levers = cleanLevers(req.body.levers);
   if (req.body?.restart) { patch.started_on = nzDate(); patch.start_holdings = await currentHoldings(supabase, userId); }
+  // New choices or a fresh start: the next check starts the lead tracking again, so it can't announce a jump the person caused.
+  if (req.body?.levers !== undefined || req.body?.restart) { patch.last_race_delta = null; patch.last_week_delta = null; }
   const { data, error } = await supabase.from('mirrors').update(patch).eq('id', req.params.id).eq('user_id', userId).select(COLS).maybeSingle();
   if (error) { console.error('[mirrors] update failed:', error.message); return res.status(500).json({ error: "Couldn't save the change. Please try again." }); }
   if (!data) return res.status(404).json({ error: "That mirror wasn't found." });

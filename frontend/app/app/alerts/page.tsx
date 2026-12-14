@@ -15,7 +15,7 @@ import {
   IconArrowDown, IconArrowUp, IconEye, IconMail,
   IconReceipt, IconChartPie, IconTarget, IconFileInvoice, IconPlugConnectedX, IconMessageCircle, IconCalendarEvent,
   IconWallet, IconBuildingStore, IconUsers, IconChartLine, IconMedal, IconHandStop, IconHeartHandshake, IconBuildingCommunity, IconShieldCheck, IconBellOff,
-  IconTag, IconGift,
+  IconTag, IconGift, IconCopy,
 } from '@tabler/icons-react'
 import { toast } from 'sonner'
 
@@ -45,6 +45,7 @@ interface Prefs {
   insurance_alerts: boolean
   deal_alerts: boolean
   competition_alerts: boolean
+  mirror_alerts: boolean
   muted_tickers: string[]
   email_mode: EmailMode
   weekly_summary: boolean
@@ -86,6 +87,8 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   local_deals: { icon: IconGift,                  color: '#22c55e', group: 'money' },
   loyalty_expiry: { icon: IconGift,               color: '#f59e0b', group: 'money' },
   savings_review: { icon: IconGift,               color: '#2c6e6a', group: 'money' },
+  mirror_lead:    { icon: IconCopy,               color: '#5b7cf0', group: 'money' },
+  mirror_week:    { icon: IconCopy,               color: '#2c6e6a', group: 'money' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
 const MUTABLE = new Set(['stop_loss', 'take_profit', 'watchlist_signal', 'earnings_reminder'])
@@ -180,7 +183,7 @@ export default function NotificationsPage() {
     stop_loss_pct: 10, take_profit_pct: 20,
     portfolio_sell_alerts: true, watchlist_buy_alerts: true, watchlist_sell_alerts: true, price_alerts: true, earnings_alerts: true,
     bill_alerts: true, budget_alerts: true, goal_alerts: true, invoice_alerts: true, sync_alerts: true, community_alerts: true,
-    reward_alerts: true, pledge_alerts: true, buddy_alerts: true, rental_alerts: true, insurance_alerts: true, deal_alerts: true, competition_alerts: true,
+    reward_alerts: true, pledge_alerts: true, buddy_alerts: true, rental_alerts: true, insurance_alerts: true, deal_alerts: true, competition_alerts: true, mirror_alerts: true,
     muted_tickers: [], email_mode: 'off', weekly_summary: false,
   })
   // Shares held or watched, for Quiet shares.
@@ -558,6 +561,7 @@ export default function NotificationsPage() {
             <Row k="insurance_alerts" label="Insurance renewals" desc="Four weeks before a policy on Finance → Insurance renews, so you can compare quotes" />
             <Row k="deal_alerts" label="Big buys" desc="When something on Budget → Big buys hits your price or a new low, and a few days before a sale worth waiting for" />
             <Row k="competition_alerts" label="Competitions" desc="New competitions found, two days before a saved one closes, ones you can enter again today, after an entered one is drawn, and birthday rewards" />
+            <Row k="mirror_alerts" label="Mirrors" desc="When a mirror on Finance → Mirrors pulls ahead of you or you overtake it, and a Monday summary of the races" />
           </Section>
 
           <Section icon={IconBuildingStore} color="#f59e0b" title="Business">
