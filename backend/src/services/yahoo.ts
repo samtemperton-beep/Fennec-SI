@@ -144,7 +144,32 @@ export async function fetchQuote(ticker: string) {
   };
 }
 
+// Share and fund search. Yahoo first: it finds funds by provider ("vanguard" →
+// VOO, VTI) and NZ names written without "&" ("fisher paykel" → FPH.NZ), which
+// Finnhub doesn't. Finnhub is the fallback if Yahoo fails or finds nothing.
 export async function searchSymbols(query: string): Promise<{ ticker: string; name: string; exchange: string; type: string }[]> {
+  try {
+    const { data } = await axios.get(
+      `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`,
+      { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0' } }
+    );
+    const found = (data?.quotes || [])
+      .filter((r: any) => r?.symbol && (r.quoteType === 'EQUITY' || r.quoteType === 'ETF'))
+      .slice(0, 8)
+      .map((r: any) => ({
+        ticker: String(r.symbol),
+        name: String(r.longname || r.shortname || r.symbol),
+        exchange: String(r.exchDisp || r.exchange || ''),
+        type: r.quoteType === 'ETF' ? 'ETP' : 'Common Stock',
+      }));
+    if (found.length) return found;
+  } catch (e: any) {
+    console.warn('[search] Yahoo search failed, using Finnhub:', e?.message ?? e);
+  }
+  return searchFinnhub(query);
+}
+
+async function searchFinnhub(query: string): Promise<{ ticker: string; name: string; exchange: string; type: string }[]> {
   const { data } = await axios.get(
     `${FINNHUB}/search?q=${encodeURIComponent(query)}&token=${key()}`,
     { timeout: 8000 }
