@@ -1,0 +1,53 @@
+import { cleanLevers } from './mirrors';
+
+// Fennec's mirror ideas (POST /api/mirrors/ideas). Ideas to test, not advice:
+// the model sees the person's categories (with typical monthly spend), the
+// symbols they hold, KiwiSaver settings and mortgage rate, and suggests up to
+// three mirrors. Everything it returns is checked: categories must be theirs,
+// symbols from the list it was given, and the levers go through cleanLevers.
+
+export const FUNDS_TO_TRY = ['VOO', 'VT', 'QQQ', 'VXUS', 'SCHD', 'USF.NZ', 'TWF.NZ', 'FNZ.NZ'];
+export class IdeasError extends Error {}
+const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+export async function suggestMirrors(setup: any, wish: string, ask: (prompt: string) => Promise<string>) {
+  const cats = (setup.categories as { id: string; name: string; monthly: number }[]).slice(0, 15);
+  const owned = (setup.holdings as { symbol: string }[]).map(h => h.symbol);
+  const symbols = [...new Set([...owned, ...FUNDS_TO_TRY])];
+  const facts = {
+    spending_categories: cats.map((c, i) => ({ ref: i + 1, name: c.name, usual_monthly_nzd: Math.round(c.monthly) })),
+    shares_they_hold: owned.slice(0, 20),
+    kiwisaver: setup.kiwisaver, mortgage_rate_pct: setup.mortgage_rate,
+  };
+  const prompt = `Fennec is a New Zealand budgeting app. "Mirrors" are what-if copies of a person: same pay and real transactions, different choices, replayed over the last 12 months to see who comes out ahead. Suggest 3 different mirrors for this person to test${wish ? `. They said what they want to explore: "${wish}"` : ''}.
+
+Their facts: ${JSON.stringify(facts)}
+
+The choices a mirror can have (use any mix, at least one each):
+- "spending": [{"ref": category ref, "change_pct": -100 to 200}]
+- "spare": {"to": "savings" | "term_deposit" | "mortgage" | "invest", "monthly": extra NZD a month (0 is fine: what less spending frees up still goes there), "rate": interest % for savings / term_deposit / mortgage, "symbol": for invest, one of the symbols below}
+- "investments": {"holdings": [{"symbol": one of the symbols below, "weight": %}]} (swaps their current shares for these, same dollars)
+- "kiwisaver": {"fund": "conservative" | "balanced" | "growth" | "aggressive", "employee_rate": 3 | 4 | 6 | 8 | 10, "voluntary_monthly": NZD}
+Symbols allowed: ${symbols.join(', ')}. Only use mortgage if they have a mortgage rate, and kiwisaver only if they have KiwiSaver.
+
+Make the three genuinely different (e.g. one about spending, one about saving or the mortgage, one about investing or KiwiSaver), realistic for their numbers, and named in a few friendly words. These are experiments to compare, not recommendations: never say what they should do.
+
+Reply with JSON only:
+{"ideas": [{"name": up to 30 characters, "why": one sentence on what this tests, "levers": {...}}]}`;
+  const raw = await ask(prompt);
+  let parsed: any;
+  try { parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { throw new IdeasError("Fennec's ideas didn't come through. Please try again."); }
+  const allowed = new Set(symbols);
+  const ideas = (Array.isArray(parsed?.ideas) ? parsed.ideas : []).slice(0, 3).map((i: any) => {
+    const L = i?.levers ?? {};
+    const spending = (Array.isArray(L.spending) ? L.spending : []).map((s: any) => {
+      const c = cats[Number(s?.ref) - 1];
+      return c ? { category_id: c.id, name: c.name, change_pct: s.change_pct } : null;
+    }).filter(Boolean);
+    const holdings = (L.investments?.holdings ?? []).filter((h: any) => allowed.has(String(h?.symbol ?? '').toUpperCase()));
+    const spare = L.spare && (L.spare.to !== 'mortgage' || setup.mortgage_rate != null) && (L.spare.to !== 'invest' || allowed.has(String(L.spare.symbol ?? '').toUpperCase())) ? L.spare : undefined;
+    const levers = cleanLevers({ spending, spare, investments: holdings.length ? { replace: true, holdings } : undefined, kiwisaver: setup.kiwisaver ? L.kiwisaver : undefined });
+    return { name: cleanName(i?.name) || 'Fennec idea', why: String(i?.why ?? '').trim().slice(0, 200), levers };
+  }).filter((i: any) => Object.keys(i.levers).length);
+  return ideas as { name: string; why: string; levers: ReturnType<typeof cleanLevers> }[];
+}

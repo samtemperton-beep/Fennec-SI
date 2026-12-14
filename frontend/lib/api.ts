@@ -340,6 +340,8 @@ export const api = {
     apiFetch('/api/mirrors', { method: 'POST', body: JSON.stringify(m) }),
   updateMirror: (id: string, m: { name?: string; levers?: unknown; restart?: boolean }): Promise<unknown> =>
     apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(m) }),
+  mirrorIdeas: (wish?: string): Promise<{ ideas: { name: string; why: string; levers: unknown }[] }> =>
+    apiFetch('/api/mirrors/ideas', { method: 'POST', body: JSON.stringify({ wish }) }),
   removeMirror: (id: string): Promise<unknown> =>
     apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   communityDeals: (): Promise<unknown> =>

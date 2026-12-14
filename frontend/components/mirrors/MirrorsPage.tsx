@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { IconCopy, IconPlus, IconTrash, IconPencil, IconRefresh, IconTrophy, IconInfoCircle, IconX, IconRocket } from '@tabler/icons-react'
+import { IconCopy, IconPlus, IconTrash, IconPencil, IconRefresh, IconTrophy, IconInfoCircle, IconX, IconRocket, IconBulb } from '@tabler/icons-react'
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate } from '@/components/deals/shared'
 import { MirrorChart, type ChartSeries } from './MirrorChart'
 import { MakeItReal } from './MakeItReal'
+import { MirrorIdeas } from './MirrorIdeas'
 
 // Finance → Mirrors: copies of you with different choices. Same pay, same
 // life (your real transactions), different decisions: where the money goes,
@@ -15,7 +16,7 @@ import { MakeItReal } from './MakeItReal'
 // or moved. Each mirror shows the last 12 months replayed, and a race against
 // you from the day it started. Worked out in backend/src/services/mirrors.ts.
 
-interface Levers {
+export interface Levers {
   investments?: { replace: boolean; holdings: { symbol: string; weight: number }[] }
   spending?: { category_id: string; name: string; change_pct: number }[]
   spare?: { to: 'cash' | 'savings' | 'term_deposit' | 'mortgage' | 'invest'; monthly: number; rate?: number; symbol?: string }
@@ -24,7 +25,7 @@ interface Levers {
 interface Point { date: string; you: number | null; delta: number; parts: { spending: number; spare: number; investments: number; kiwisaver: number } }
 interface Run { from: string; to: string; points: Point[]; delta: number }
 interface Mirror { id: string; name: string; levers: Levers; started_on: string; created_at: string; replay: Run; race: Run; notes: string[] }
-interface Setup {
+export interface Setup {
   categories: { id: string; name: string; monthly: number }[]
   holdings: { symbol: string; shares: number }[]
   kiwisaver: { fund: string | null; employee_rate: number; voluntary_monthly: number; has_salary: boolean } | null
@@ -41,18 +42,6 @@ const SPARE_TO: Record<NonNullable<Levers['spare']>['to'], string> = {
 const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${nzd(Math.abs(n))}`
 const tone = (n: number) => (n > 0.5 ? 'var(--green)' : n < -0.5 ? 'var(--red)' : 'var(--text2)')
 const CARD: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 18, boxShadow: 'var(--sh)' }
-
-/** Starting points for a first mirror. */
-const IDEAS: { name: string; hint: string; levers: (s: Setup) => Levers }[] = [
-  { name: 'Index fund', hint: 'Your shares swapped for a US index fund (VOO)', levers: () => ({ investments: { replace: true, holdings: [{ symbol: 'VOO', weight: 100 }] } }) },
-  { name: 'Half the takeaways', hint: 'Dining out halved, the difference in a term deposit', levers: s => {
-    const cat = s.categories.find(c => /dining|takeaway|restaurant|eating/i.test(c.name))
-    return { spending: cat ? [{ category_id: cat.id, name: cat.name, change_pct: -50 }] : [], spare: { to: 'term_deposit', monthly: 0, rate: 4.5 } }
-  } },
-  { name: '$50 a week invested', hint: 'About $217 a month into an index fund', levers: () => ({ spare: { to: 'invest', monthly: 217, symbol: 'VOO' } }) },
-  { name: 'Mortgage crusher', hint: 'An extra $100 a week on the mortgage', levers: s => ({ spare: { to: 'mortgage', monthly: 433, rate: s.mortgage_rate ?? 6 } }) },
-  { name: 'Growth KiwiSaver', hint: 'Growth fund at 6%', levers: () => ({ kiwisaver: { fund: 'growth', employee_rate: 6 } }) },
-]
 
 function summary(l: Levers): string[] {
   const out: string[] = []
@@ -74,6 +63,7 @@ export function MirrorsPage() {
   const [mode, setMode] = useState<'replay' | 'race'>('replay')
   const [editing, setEditing] = useState<{ id: string | null; name: string; levers: Levers } | null>(null)
   const [realFor, setRealFor] = useState<string | null>(null)
+  const [showIdeas, setShowIdeas] = useState(false)
 
   const load = () => api.mirrors().then(d => { setData(d as Data); setError(null) }, (e: Error) => setError(e.message))
   useEffect(() => { load() }, [])
@@ -109,9 +99,16 @@ export function MirrorsPage() {
           </p>
         </div>
         {!editing && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {mirrors.length > 0 && (
+            <button onClick={() => setShowIdeas(v => !v)} style={{ ...BTN, padding: '9px 14px', fontSize: 13 }} aria-expanded={showIdeas}>
+              <IconBulb size={14} /> {showIdeas ? 'Hide ideas' : 'Ideas'}
+            </button>
+          )}
           <button disabled={full} onClick={() => setEditing({ id: null, name: '', levers: {} })} style={{ ...PRIMARY, padding: '9px 16px', fontSize: 13, opacity: full ? 0.5 : 1 }}>
             <IconPlus size={14} /> New mirror
           </button>
+          </div>
         )}
       </div>
       {full && !editing && (
@@ -124,19 +121,12 @@ export function MirrorsPage() {
         <MirrorEditor setup={setup} initial={editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
       )}
 
-      {!mirrors.length && !editing && (
+      {!editing && (!mirrors.length || showIdeas) && (
         <div style={CARD}>
-          <p style={H2}>Start with an idea</p>
-          <p style={{ ...SUB, marginTop: 4, marginBottom: 12 }}>Pick one to start from, then change anything you like. You’ll see how it would have done over the last 12 months straight away, and the race against you starts today.</p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 10 }}>
-            {IDEAS.map(i => (
-              <button key={i.name} onClick={() => setEditing({ id: null, name: i.name, levers: i.levers(setup) })}
-                style={{ ...BTN, flexDirection: 'column', alignItems: 'flex-start', gap: 3, padding: 12, textAlign: 'left', background: 'var(--surface2)' }}>
-                <span style={{ fontWeight: 700, fontSize: 13 }}>{i.name}</span>
-                <span style={{ ...SUB, fontWeight: 400 }}>{i.hint}</span>
-              </button>
-            ))}
-          </div>
+          <p style={H2}>{mirrors.length ? 'Another mirror' : 'Make your first mirror'}</p>
+          <p style={{ ...SUB, marginTop: 4, marginBottom: 12 }}>Pick a starting point, then change anything you like before you make it. You’ll see how it would have done over the last 12 months straight away, and the race against you starts today.</p>
+          <MirrorIdeas setup={setup} describe={summary} disabled={full}
+            onPick={(name, levers) => { setShowIdeas(false); setEditing({ id: null, name, levers }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
         </div>
       )}
 

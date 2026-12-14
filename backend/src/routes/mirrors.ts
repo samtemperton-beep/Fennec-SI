@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import ws from 'ws';
-import { requireAuth, getPlatformSettings } from '../middleware/auth';
+import { requireAuth, getPlatformSettings, checkAndIncrementUsage } from '../middleware/auth';
+import { complete, modelFor } from '../services/llm';
+import { suggestMirrors, IdeasError } from '../services/mirrorIdeas';
 import { limitFor } from '../services/plans';
 import { runMirrors, cleanLevers, currentHoldings, type MirrorRow } from '../services/mirrors';
 import { nzDate } from '../services/snapshots';
@@ -86,6 +88,26 @@ router.delete('/:id', requireAuth, async (req: any, res) => {
   const { error } = await supabase.from('mirrors').delete().eq('id', req.params.id).eq('user_id', req.user.id);
   if (error) { console.error('[mirrors] delete failed:', error.message); return res.status(500).json({ error: "Couldn't remove the mirror. Please try again." }); }
   res.json({ ok: true });
+});
+
+// ── POST /api/mirrors/ideas ── Fennec suggests mirrors to try (services/mirrorIdeas.ts) ──
+// Counts toward the daily AI allowance.
+router.post('/ideas', requireAuth, async (req: any, res) => {
+  const wish = String(req.body?.wish ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  try {
+    const { setup } = await runMirrors(supabase, req.user.id, []);
+    if (!await checkAndIncrementUsage(req, res)) return;
+    const settings = await getPlatformSettings();
+    const ideas = await suggestMirrors(setup, wish, prompt => complete({
+      model: modelFor(settings, 'helper', !!req.isPremium), maxTokens: 1500, messages: [{ role: 'user', content: prompt }], apiKey: req.user.user_metadata?.anthropic_key,
+    }));
+    if (!ideas.length) return res.status(502).json({ error: "Fennec couldn't come up with ideas just now. Please try again." });
+    res.json({ ideas });
+  } catch (e: any) {
+    if (e instanceof IdeasError) return res.status(502).json({ error: e.message });
+    console.error('[mirrors] ideas failed:', e?.message ?? e);
+    if (!res.headersSent) res.status(500).json({ error: "Couldn't get ideas just now. Please try again." });
+  }
 });
 
 export default router;
