@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { IconShoppingCart, IconGasStation, IconShirt, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight, IconCalendarStats, IconSparkles } from '@tabler/icons-react'
+import { IconShoppingCart, IconGasStation, IconShirt, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight, IconCalendarStats, IconSparkles, IconCopy } from '@tabler/icons-react'
 import { api } from '@/lib/api'
 import { createClient } from '@/lib/supabase'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
@@ -22,7 +22,7 @@ const supabase = createClient()
 interface Saving { id: string; kind: SavingKind; amount: number; note: string | null; saved_on: string; estimated: boolean; source?: 'manual' | 'deal' | 'auto' }
 interface Review {
   headline: string; summary: string; tries: { title: string; detail: string }[]
-  numbers: { month: string; kinds: { kind: SpendKind; total: number; usual: number | null; top: { store: string; total: number }[] }[]; saved: number; spotted: number }
+  numbers: { month: string; kinds: { kind: SpendKind; total: number; usual: number | null; top: { store: string; total: number }[] }[]; saved: number; spotted: number; mirrors?: { name: string; gain: number; year: number }[] }
 }
 const monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-NZ', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const prevMonth = () => { const d = new Date(`${todayNZ().slice(0, 7)}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7) }
@@ -168,6 +168,23 @@ export default function DealsOverview() {
                 })}
                 {review.review.numbers.saved > 0 && <div><p style={{ ...LABEL, fontSize: 10 }}>Saved</p><p style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: 16, color: 'var(--green)' }}>≈ {nzd(review.review.numbers.saved)}</p></div>}
               </div>
+              {!!review.review.numbers.mirrors?.length && (() => {
+                const ms = review.review.numbers.mirrors!
+                const best = ms[0]
+                return (
+                  <Link href="/app/finance/mirrors" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, padding: '10px 12px', borderRadius: 10, background: 'var(--surface2, var(--bg))', border: '1px solid var(--border)', color: 'inherit', textDecoration: 'none' }}>
+                    <IconCopy size={16} style={{ flexShrink: 0, color: 'var(--primary)' }} />
+                    <span style={{ fontSize: 13, flex: 1 }}>
+                      <b>Your mirrors in {monthName(review.month).split(' ')[0]}:</b>{' '}
+                      {best.gain > 0
+                        ? <>“{best.name}” would have been {nzd(best.gain)} better off than you this month{ms.length > 1 ? ` (best of ${ms.length})` : ''}.</>
+                        : ms.length > 1 ? <>you beat all {ms.length} of them this month.</> : <>you beat “{best.name}” by {nzd(-best.gain)} this month.</>}
+                      {ms.length > 1 && <span style={{ color: 'var(--text2)' }}> {ms.slice(1).map(m => `${m.name} ${m.gain >= 0 ? '+' : '−'}${nzd(Math.abs(m.gain))}`).join(' · ')}</span>}
+                    </span>
+                    <IconChevronRight size={14} style={{ flexShrink: 0, color: 'var(--text2)' }} />
+                  </Link>
+                )
+              })()}
               {review.review.tries.length > 0 && (
                 <div style={{ marginTop: 12 }}>
                   <p style={{ ...SUB, fontWeight: 700 }}>To try this month</p>

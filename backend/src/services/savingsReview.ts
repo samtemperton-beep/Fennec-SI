@@ -5,6 +5,7 @@ import { classify, type SpendKind } from './dealSpend';
 import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
+import { runMirrors, type MirrorRow } from './mirrors';
 
 // Deals, Phase 3 (deals_review_migration.sql):
 //  - Savings Fennec spots itself: when someone moves a good share of their
@@ -106,9 +107,25 @@ export async function spotSavings(userId: string, month: string, months?: Map<st
   return added;
 }
 
+/** How each of the person's mirrors would have done against them in `month` alone (from the 12-month replay). */
+export async function mirrorsForMonth(userId: string, month: string) {
+  const { data, error } = await supabase.from('mirrors').select('id, name, levers, started_on, start_holdings, created_at').eq('user_id', userId).order('created_at');
+  if (error || !data?.length) return [];
+  const { results } = await runMirrors(supabase, userId, data as MirrorRow[]);
+  const end = lastDay(month), before = lastDay(shiftMonth(month, -1));
+  return results.flatMap(r => {
+    const at = (d: string) => r.replay.points.find(p => p.date === d);
+    const a = at(before), b = at(end);
+    if (!a || !b) return [];
+    return [{ name: r.name, gain: Math.round(b.delta - a.delta), year: Math.round(b.delta) }];
+  }).sort((x, y) => y.gain - x.gain);
+}
+
 export interface SavingsReview {
   headline: string; summary: string; tries: { title: string; detail: string }[]
   numbers: { month: string; kinds: { kind: SpendKind; total: number; usual: number | null; top: { store: string; total: number }[] }[]; saved: number; spotted: number }
+  // Each mirror's gain on the person in this month, and its lead over the year to the month's end.
+  mirrors?: { name: string; gain: number; year: number }[]
 }
 
 /** Writes (or rewrites) the review of `month` and saves it. */
@@ -130,6 +147,7 @@ export async function writeReview(userId: string, month: string): Promise<Saving
     supabase.from('loyalty_cards').select('program, points, points_label, expires_on').eq('user_id', userId).gte('expires_on', nzNow().date).lte('expires_on', `${shiftMonth(month, 3)}-01`),
     supabase.from('local_deal_prefs').select('grocery_compare, fuel_summary, clothing_upcoming').eq('user_id', userId).maybeSingle(),
   ]);
+  const mirrors = await mirrorsForMonth(userId, month).catch(e => { console.error(`[deals] review mirrors ${userId.slice(0, 8)}: ${e?.message ?? e}`); return []; });
   const savedTotal = (saved ?? []).reduce((t, s) => t + Number(s.amount), 0);
   const spottedTotal = (saved ?? []).filter(s => s.source === 'auto').reduce((t, s) => t + Number(s.amount), 0);
 
@@ -140,13 +158,14 @@ export async function writeReview(userId: string, month: string): Promise<Saving
     loyalty_points_expiring: (cards ?? []).map(c => ({ programme: c.program, points: c.points, label: c.points_label, expires: c.expires_on })),
     cheapest_store_for_their_grocery_list: (prefs?.grocery_compare as any)?.compare?.slice?.(0, 3) ?? null,
     fuel: (prefs?.fuel_summary as any) ? { typical_price_nearby: (prefs!.fuel_summary as any).area_average, discounts: (prefs!.fuel_summary as any).discounts?.slice?.(0, 3) } : null,
+    mirrors: mirrors.length ? mirrors.map(m => ({ name: m.name, gain_on_you_this_month: m.gain, lead_over_last_12_months: m.year })) : null,
     clothing_sales_coming: (prefs?.clothing_upcoming as any)?.slice?.(0, 2) ?? null,
   };
   const prompt = `You write a short monthly savings review for someone in New Zealand using a budgeting app. Here are the facts for ${facts.month} (NZD; "usual_month" is the average of up to three months before; spending is by store, worked out from their bank transactions):
 
 ${JSON.stringify(facts)}
 
-Write in plain, friendly New Zealand English, like a sensible friend. Use only these numbers; don't invent prices or stores. Any money you mention as a possible saving is an estimate: say "about". Don't give investment or financial-product advice. If spending went up, say so kindly without lecturing.
+Write in plain, friendly New Zealand English, like a sensible friend. Use only these numbers; don't invent prices or stores. "mirrors" (if any) are copies of them the person set up in the app with different spending, saving or investing choices, replayed on their real transactions: gain_on_you_this_month is how much better (or, if negative, worse) off that copy would have been from this month alone. If there are mirrors, add one sentence to the summary naming the one that would have done best this month and by about how much. Any money you mention as a possible saving is an estimate: say "about". Don't give investment or financial-product advice. If spending went up, say so kindly without lecturing.
 
 Reply with JSON only, no other text:
 {"headline": up to 12 words, "summary": two or three sentences on how the month went for groceries, fuel and clothing against usual, and savings made, "tries": [{"title": a short action, "detail": one or two sentences, specific to their stores and numbers}]}
@@ -160,6 +179,7 @@ Up to three tries, most valuable first (e.g. a cheaper store for their list, a f
     summary: s(r?.summary, 700),
     tries: (Array.isArray(r?.tries) ? r.tries : []).map((t: any) => ({ title: s(t?.title, 100), detail: s(t?.detail, 400) })).filter((t: any) => t.title).slice(0, 3),
     numbers: { month, kinds, saved: Math.round(savedTotal * 100) / 100, spotted: Math.round(spottedTotal * 100) / 100 },
+    ...(mirrors.length ? { mirrors } : {}),
   };
   const { error } = await supabase.from('savings_reviews').upsert({ user_id: userId, month, review, created_at: new Date().toISOString() }, { onConflict: 'user_id,month' });
   if (error) throw new DealSearchError(/savings_reviews/.test(error.message) ? 'Run deals_review_migration.sql first.' : error.message);

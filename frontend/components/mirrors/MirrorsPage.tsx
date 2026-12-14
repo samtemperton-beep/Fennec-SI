@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { IconCopy, IconPlus, IconTrash, IconPencil, IconRefresh, IconTrophy, IconInfoCircle, IconX } from '@tabler/icons-react'
+import { IconCopy, IconPlus, IconTrash, IconPencil, IconRefresh, IconTrophy, IconInfoCircle, IconX, IconRocket } from '@tabler/icons-react'
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate } from '@/components/deals/shared'
 import { MirrorChart, type ChartSeries } from './MirrorChart'
+import { MakeItReal } from './MakeItReal'
 
 // Finance → Mirrors: copies of you with different choices. Same pay, same
 // life (your real transactions), different decisions: where the money goes,
@@ -72,6 +73,7 @@ export function MirrorsPage() {
   const [error, setError] = useState<string | null>(null)
   const [mode, setMode] = useState<'replay' | 'race'>('replay')
   const [editing, setEditing] = useState<{ id: string | null; name: string; levers: Levers } | null>(null)
+  const [realFor, setRealFor] = useState<string | null>(null)
 
   const load = () => api.mirrors().then(d => { setData(d as Data); setError(null) }, (e: Error) => setError(e.message))
   useEffect(() => { load() }, [])
@@ -214,7 +216,13 @@ export function MirrorsPage() {
                 {m.notes.map(n => <li key={n} style={{ ...SUB, fontSize: 11, display: 'flex', gap: 5 }}><IconInfoCircle size={13} style={{ flexShrink: 0, marginTop: 1 }} />{n}</li>)}
               </ul>
             )}
+            {realFor === m.id && <MakeItReal mirror={m} categories={setup.categories} funds={FUNDS} onClose={() => setRealFor(null)} />}
             <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+              {realFor !== m.id && (
+                <button style={run.delta > 0.5 ? PRIMARY : BTN} onClick={() => setRealFor(m.id)} title="Turn this mirror's choices into budgets, a goal and a to-do list">
+                  <IconRocket size={13} /> Make it real
+                </button>
+              )}
               <button style={BTN} onClick={() => setEditing({ id: m.id, name: m.name, levers: m.levers })}><IconPencil size={13} /> Change choices</button>
               <button style={BTN} onClick={() => restart(m)}><IconRefresh size={13} /> Restart race</button>
               <button style={{ ...BTN, color: 'var(--red)' }} onClick={() => remove(m)}><IconTrash size={13} /> Remove</button>
