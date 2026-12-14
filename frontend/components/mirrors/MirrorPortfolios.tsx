@@ -160,6 +160,7 @@ function Builder({ initial, onCancel, onSaved }: { initial: { id: string | null;
   const [searching, setSearching] = useState(false)
   const [watch, setWatch] = useState<Pick[]>([])
   const [mine, setMine] = useState<Pick[]>([])
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -221,22 +222,33 @@ function Builder({ initial, onCancel, onSaved }: { initial: { id: string | null;
     setBusy(false)
   }
 
-  const quick = (title: string, picks: Pick[]) => picks.length > 0 && (
+  const SHOWN = 16
+  const quick = (title: string, picks: Pick[]) => {
+    if (!picks.length) return null
+    const open = showAll[title] || picks.length <= SHOWN
+    const shown = open ? picks : picks.slice(0, SHOWN)
+    const toAdd = picks.map(p => p.symbol).filter(s => !has(s))
+    const room = 10 - holdings.length
+    return (
     <div style={{ marginTop: 12 }}>
       <p style={{ ...LABEL, marginBottom: 6 }}>{title}</p>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {picks.map(p => (
+        {shown.map(p => (
           <button key={p.symbol} style={{ ...CHIP, opacity: has(p.symbol) ? 0.45 : 1 }} disabled={has(p.symbol)} onClick={() => add(p.symbol)}
             title={p.name} aria-label={has(p.symbol) ? `${p.symbol} added` : `Add ${p.symbol}`}>
             {has(p.symbol) ? '✓' : <IconPlus size={11} />} {p.symbol}
           </button>
         ))}
-        {picks.some(p => !has(p.symbol)) && !full && (
-          <button style={{ ...BTN, fontSize: 12 }} onClick={() => setList([...holdings.map(h => h.symbol), ...picks.map(p => p.symbol).filter(s => !has(s))].slice(0, 10))}>Add all</button>
+        {!open && <button style={{ ...BTN, fontSize: 12 }} onClick={() => setShowAll({ ...showAll, [title]: true })}>Show all {picks.length}</button>}
+        {toAdd.length > 0 && room > 0 && (
+          <button style={{ ...BTN, fontSize: 12 }} onClick={() => setList([...holdings.map(h => h.symbol), ...toAdd.slice(0, room)])}>
+            {toAdd.length <= room ? 'Add all' : `Add the first ${room}`}
+          </button>
         )}
       </div>
     </div>
   )
+  }
 
   return (
     <div style={CARD}>
