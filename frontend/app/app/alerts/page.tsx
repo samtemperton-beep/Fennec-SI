@@ -561,7 +561,7 @@ export default function NotificationsPage() {
             <Row k="insurance_alerts" label="Insurance renewals" desc="Four weeks before a policy on Finance → Insurance renews, so you can compare quotes" />
             <Row k="deal_alerts" label="Big buys" desc="When something on Budget → Big buys hits your price or a new low, and a few days before a sale worth waiting for" />
             <Row k="competition_alerts" label="Competitions" desc="New competitions found, two days before a saved one closes, ones you can enter again today, after an entered one is drawn, and birthday rewards" />
-            <Row k="mirror_alerts" label="Mirrors" desc="When a mirror on Finance → Mirrors pulls ahead of you or you overtake it, and a Monday summary of the races" />
+            <Row k="mirror_alerts" label="Mirrors" desc="When a mirror (Finance → Mirrors) or a mirror portfolio (Investing) pulls ahead of you or falls behind, and a Monday summary" />
           </Section>
 
           <Section icon={IconBuildingStore} color="#f59e0b" title="Business">

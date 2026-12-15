@@ -56,8 +56,11 @@ export interface PortfolioResult extends PortfolioRow {
   /** Value of $10,000 at each date, and how far ahead of the comparison it is. */
   points: { date: string; value: number; delta: number }[];
   year_pct: number | null;
-  /** Since the portfolio was made (null when made today). */
+  /** Since the portfolio was made (null when made today), and your shares over the same days (null without shares). */
   since_pct: number | null;
+  you_since_pct: number | null;
+  /** $10,000 put in each on the day it was made: how far the portfolio is ahead of your shares (or of cash, without shares). */
+  race_delta: number | null;
   missing: string[];
 }
 
@@ -67,8 +70,10 @@ export async function runPortfolios(sb: SupabaseClient, userId: string, rows: Po
   const mine = await currentHoldings(sb, userId);
   const ownSymbols = mine.map(h => ({ symbol: yahooSymbol(h.code, h.market), shares: h.shares }));
 
+  // Prices back to the oldest portfolio, for its since-made figures.
+  const earliest = rows.reduce((a, r) => (nzDay(r.created_at) < a ? nzDay(r.created_at) : a), from);
   const prices = new Prices();
-  await prices.load([...ownSymbols.map(h => h.symbol), ...rows.flatMap(r => r.holdings.map(h => h.symbol))], from);
+  await prices.load([...ownSymbols.map(h => h.symbol), ...rows.flatMap(r => r.holdings.map(h => h.symbol))], earliest);
   const dates = weeks(from, to);
 
   // Your shares: what you hold today, valued on each date, scaled to $10,000 at the start.
@@ -79,24 +84,30 @@ export async function runPortfolios(sb: SupabaseClient, userId: string, rows: Po
     : null;
 
   const valueOn = (units: { symbol: string; units: number }[], d: string) => units.reduce((a, u) => a + u.units * (prices.nzd(u.symbol, d) ?? 0), 0);
+  const ownOn = (d: string) => ownPriced.reduce((a, h) => a + h.shares * (prices.nzd(h.symbol, d) ?? 0), 0);
 
   const results: PortfolioResult[] = rows.map(r => {
     const priced = r.holdings.filter(h => prices.nzd(h.symbol, from) && prices.nzd(h.symbol, to));
     const missing = r.holdings.filter(h => !priced.includes(h)).map(h => h.symbol);
     const total = priced.reduce((a, h) => a + h.weight, 0);
-    if (!total) return { ...r, points: [], year_pct: null, since_pct: null, missing };
+    if (!total) return { ...r, points: [], year_pct: null, since_pct: null, you_since_pct: null, race_delta: null, missing };
     const units = priced.map(h => ({ symbol: h.symbol, units: (STAKE * h.weight / total) / prices.nzd(h.symbol, from)! }));
     const points = dates.map((d, i) => {
       const value = valueOn(units, d);
       return { date: d, value: round2(value), delta: round2(value - (you ? you[i] : STAKE)) };
     });
+    // Since made: the same mix bought on the day it was made (prices from `earliest` cover it).
     const made = nzDay(r.created_at);
-    const madeValue = made > from && made < to ? valueOn(units, made) : null;
-    return {
-      ...r, points, missing,
-      year_pct: round2((points[points.length - 1].value / STAKE - 1) * 100),
-      since_pct: madeValue ? round2((valueOn(units, to) / madeValue - 1) * 100) : null,
-    };
+    let since_pct: number | null = null, you_since_pct: number | null = null, race_delta: number | null = null;
+    if (made < to) {
+      const sinceUnits = priced.map(h => ({ symbol: h.symbol, units: (STAKE * h.weight / total) / prices.nzd(h.symbol, made)! }));
+      const now = valueOn(sinceUnits, to);
+      since_pct = round2((now / STAKE - 1) * 100);
+      const ownMade = ownOn(made);
+      if (you && ownMade > 0) you_since_pct = round2((ownOn(to) / ownMade - 1) * 100);
+      race_delta = round2(now - STAKE * (1 + (you_since_pct ?? 0) / 100));
+    }
+    return { ...r, points, missing, year_pct: round2((points[points.length - 1].value / STAKE - 1) * 100), since_pct, you_since_pct, race_delta };
   });
 
   return {

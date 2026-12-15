@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 import ws from 'ws';
 import { escapeHtml } from './adminEmail';
 import { notifyBuddies, refreshFor } from './rewards';
-import { checkMirrors, usersWithMirrors } from './mirrorAlerts';
+import { checkMirrors, usersWithMirrors, checkPortfolios, usersWithPortfolios } from './mirrorAlerts';
 
 // One place that writes notifications and emails them (notifications_migration.sql).
 //
@@ -436,6 +436,11 @@ export async function notificationTick() {
           if (!pOf(id).mirror_alerts) continue;
           try { made += await checkMirrors(supabase, id, now.date, now.weekday === 'Mon', (u, n) => notify(u, n)); }
           catch (e: any) { console.error(`[notify] mirrors ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+        }
+        for (const id of await usersWithPortfolios(supabase)) {
+          if (!pOf(id).mirror_alerts) continue;
+          try { made += await checkPortfolios(supabase, id, now.date, now.weekday === 'Mon', (u, n) => notify(u, n)); }
+          catch (e: any) { console.error(`[notify] mirror portfolios ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
         }
       }
       if (made) console.log(`[notify] ${made} money notification(s)`);

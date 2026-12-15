@@ -20,7 +20,7 @@ import { MirrorChart, type ChartSeries } from './MirrorChart'
 type Holding = { symbol: string; weight: number }
 interface Portfolio {
   id: string; name: string; holdings: Holding[]; created_at: string
-  points: { date: string; value: number; delta: number }[]; year_pct: number | null; since_pct: number | null; missing: string[]
+  points: { date: string; value: number; delta: number }[]; year_pct: number | null; since_pct: number | null; you_since_pct: number | null; missing: string[]
 }
 interface Data { portfolios: Portfolio[]; you: { year_pct: number; symbols: string[] } | null; stake: number; max: number }
 type Pick = { symbol: string; name?: string }
@@ -125,7 +125,10 @@ export function MirrorPortfolios() {
                     {Math.abs(end.delta) < 1 ? `Level with ${against}` : `${nzd(Math.abs(end.delta))} ${end.delta > 0 ? 'ahead of' : 'behind'} ${against}`}
                     {you ? ` (${pct(you.year_pct)})` : ''}
                   </p>
-                  {p.since_pct != null && <p style={SUB}>Since you made it: <span style={{ color: tone(p.since_pct) }}>{pct(p.since_pct)}</span></p>}
+                  {p.since_pct != null && (
+                    <p style={SUB}>Since you made it: <span style={{ color: tone(p.since_pct) }}>{pct(p.since_pct)}</span>
+                      {p.you_since_pct != null && <> (your shares <span style={{ color: tone(p.you_since_pct) }}>{pct(p.you_since_pct)}</span>)</>}</p>
+                  )}
                 </div>
               )}
             </div>
@@ -144,6 +147,7 @@ export function MirrorPortfolios() {
       <p style={{ ...SUB, fontSize: 11 }}>
         Mirror portfolios are a what-if tool, not financial advice, and Fennec isn’t a licensed financial adviser. Past prices don’t predict future ones.
         Each is bought once a year ago and held, with no fees, tax or dividends. Foreign shares use today’s exchange rate.
+        Fennec lets you know when one pulls ahead of your shares or falls behind (counting from the day you made it), with a Monday summary; turn this off under Notifications → Preferences → Mirrors.
       </p>
     </div>
   )

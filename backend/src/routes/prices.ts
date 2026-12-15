@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { getUsdNzd, getRateToNzd } from '../services/fx';
 import { getProfiles } from '../services/profiles';
 import { getDividends } from '../services/dividends';
+import { nzFundMatches } from '../services/nzFunds';
 
 const router = Router();
 
@@ -125,8 +126,11 @@ router.get('/search', requireAuth, async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q || q.length < 2) return res.json([]);
   try {
-    const results = await searchSymbols(q);
-    res.json(results);
+    // NZ funds first (the search services don't find them by name), then everything else.
+    const funds = nzFundMatches(q);
+    const results = await searchSymbols(q).catch(() => [] as Awaited<ReturnType<typeof searchSymbols>>);
+    const seen = new Set(funds.map(f => f.ticker));
+    res.json([...funds, ...results.filter(r => !seen.has(r.ticker))].slice(0, 10));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
