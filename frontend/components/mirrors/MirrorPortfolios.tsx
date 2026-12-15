@@ -51,7 +51,12 @@ export function MirrorPortfolios() {
 
   const load = () => api.mirrorPortfolios().then(d => { setData(d as Data); setError(null) }, (e: Error) => setError(e.message))
   useEffect(() => { load() }, [])
-  useEffect(() => { if (params.get('new')) setEditing({ id: null, name: '', holdings: [] }) }, [params])
+  // ?new=1 (the Watchlist button) opens the builder once; drop it so a refresh doesn't open it again.
+  useEffect(() => {
+    if (!params.get('new')) return
+    setEditing({ id: null, name: '', holdings: [] })
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [params])
 
   if (error && !data) return <div style={CARD}><p style={H2}>Mirror portfolios</p><p style={{ ...SUB, marginTop: 6 }}>{error}</p></div>
   if (!data) return <LoadingSpinner />

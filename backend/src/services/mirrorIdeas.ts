@@ -38,7 +38,7 @@ Symbols allowed: ${symbols.join(', ')}. Only use mortgage if they have a mortgag
 Make the three genuinely different (e.g. one about spending, one about saving or the mortgage, one about investing or KiwiSaver), realistic for their numbers, and named in a few friendly words. These are experiments to compare, not recommendations: never say what they should do.
 
 Reply with JSON only:
-{"ideas": [{"name": up to 30 characters, "why": one sentence on what this tests, "levers": {...}}]}`;
+{"ideas": [{"name": up to 30 characters, "why": one sentence on what this tests, written to the person as \"you\"${saved.length ? ', naming a mirror portfolio by its name (never its ref)' : ''}, "levers": {...}}]}`;
   const raw = await ask(prompt);
   let parsed: any;
   try { parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { throw new IdeasError("Fennec's ideas didn't come through. Please try again."); }
@@ -54,7 +54,9 @@ Reply with JSON only:
     const holdings = picked ? picked.holdings : (L.investments?.holdings ?? []).filter((h: any) => allowed.has(String(h?.symbol ?? '').toUpperCase()));
     const spare = L.spare && (L.spare.to !== 'mortgage' || setup.mortgage_rate != null) && (L.spare.to !== 'invest' || allowed.has(String(L.spare.symbol ?? '').toUpperCase())) ? L.spare : undefined;
     const levers = cleanLevers({ spending, spare, investments: holdings.length ? { replace: true, holdings, portfolio: picked?.name } : undefined, kiwisaver: setup.kiwisaver ? L.kiwisaver : undefined });
-    return { name: cleanName(i?.name) || 'Fennec idea', why: String(i?.why ?? '').trim().slice(0, 200), levers };
+    // Refs like "P1" are for the model only: show the portfolio's name instead.
+    const why = String(i?.why ?? '').replace(/\b(?:their|your) own (P\d+) portfolio\b|\bP(\d+)\b/gi, (m, a, b) => { const p = saved[Number(String(a ?? b).replace(/\D/g, '')) - 1]; return p ? `your “${p.name}” portfolio` : m; }).trim().slice(0, 200);
+    return { name: cleanName(i?.name) || 'Fennec idea', why, levers };
   }).filter((i: any) => Object.keys(i.levers).length);
   return ideas as { name: string; why: string; levers: ReturnType<typeof cleanLevers> }[];
 }
