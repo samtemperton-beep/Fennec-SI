@@ -32,7 +32,9 @@ const pct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toF
 const tone = (n: number) => (n > 0.05 ? 'var(--green)' : n < -0.05 ? 'var(--red)' : 'var(--text2)')
 // Fennec prices US, NZX and ASX listings, so other exchanges are left out of search results.
 const SUPPORTED = /^[A-Z0-9][A-Z0-9\-]{0,11}(\.(NZ|AX))?$/
+// US share classes are written BRK.B by brokers but BRK-B by Yahoo.
 const symbolOf = (ticker: string, market?: string | null) =>
+  /^[A-Z]{1,6}\.[A-C]$/i.test(ticker) ? ticker.toUpperCase().replace(".", "-") :
   /\.[A-Z]{1,3}$/i.test(ticker) ? ticker.toUpperCase() : `${ticker.toUpperCase()}${market === 'NZX' ? '.NZ' : market === 'ASX' ? '.AX' : ''}`
 
 /** Weights that add up to exactly 100, one decimal place. */

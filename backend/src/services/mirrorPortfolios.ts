@@ -18,6 +18,8 @@ export interface PortfolioRow { id: string; name: string; holdings: { symbol: st
 /** A Yahoo symbol from what the browser sends: a symbol, or a code plus market (watchlist rows). */
 export function toSymbol(raw: unknown, market?: unknown): string | null {
   let s = String(raw ?? '').trim().toUpperCase();
+  // US share classes are written BRK.B by brokers but BRK-B by Yahoo.
+  if (/^[A-Z]{1,6}\.[A-C]$/.test(s)) s = s.replace(".", "-");
   if (!/\.[A-Z]{1,3}$/.test(s) && (market === 'NZX' || market === 'ASX')) s = yahooSymbol(s, String(market));
   // US, NZX (.NZ) and ASX (.AX) only: prices are converted to NZD from USD, AUD or NZD.
   return /^[A-Z0-9][A-Z0-9\-]{0,11}(\.(NZ|AX))?$/.test(s) ? s : null;

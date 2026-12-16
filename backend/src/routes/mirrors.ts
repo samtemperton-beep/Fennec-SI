@@ -7,7 +7,7 @@ import { suggestMirrors, IdeasError } from '../services/mirrorIdeas';
 import { limitFor } from '../services/plans';
 import { runMirrors, cleanLevers, currentHoldings, type MirrorRow } from '../services/mirrors';
 import { nzDate } from '../services/snapshots';
-import { runPortfolios, cleanHoldings, MAX_PORTFOLIOS, type PortfolioRow } from '../services/mirrorPortfolios';
+import { runPortfolios, cleanHoldings, toSymbol, MAX_PORTFOLIOS, type PortfolioRow } from '../services/mirrorPortfolios';
 
 // Mirrors: copies of your money with different choices (see services/mirrors.ts).
 // People read their own mirrors here; adding, changing and removing go through
@@ -78,6 +78,10 @@ async function listPortfolios(userId: string): Promise<PortfolioRow[]> {
 }
 function checkHoldings(raw: unknown): { holdings?: PortfolioRow['holdings']; error?: string } {
   const holdings = cleanHoldings(raw);
+  if (Array.isArray(raw)) {
+    const bad = raw.filter((h: any) => Number(h?.weight) > 0 && !toSymbol(h?.symbol)).map((h: any) => String(h?.symbol ?? '').trim()).filter(Boolean);
+    if (bad.length) return { error: `Fennec can't price ${bad.join(', ')} yet (only US, NZX and ASX listings). Take ${bad.length > 1 ? 'them' : 'it'} out to save.` };
+  }
   if (!holdings.length) return { error: 'Add at least one share or fund.' };
   const total = holdings.reduce((a, h) => a + h.weight, 0);
   if (Math.abs(total - 100) > 0.5) return { error: `The shares add up to ${Math.round(total * 10) / 10}%. They need to add up to 100%.` };
