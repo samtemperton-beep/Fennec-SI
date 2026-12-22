@@ -32,9 +32,9 @@ export function even(symbols: string[]): Holding[] {
 const SHOWN = 16
 
 /** `room`: how many more can be added. `allow`: leave out shares that can't be picked here. `single`: choosing just one. */
-export function SharePicker({ chosen, room, onAdd, onAddMany, allow, single = false, fullMessage }: {
+export function SharePicker({ chosen, room, onAdd, onAddMany, allow, single = false, fullMessage, takenLabel = 'Added' }: {
   chosen: string[]; room: number; onAdd: (symbol: string) => void; onAddMany?: (symbols: string[]) => void
-  allow?: (symbol: string) => boolean; single?: boolean; fullMessage?: string
+  allow?: (symbol: string) => boolean; single?: boolean; fullMessage?: string; takenLabel?: string
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ ticker: string; name: string; exchange: string }[]>([])
@@ -97,7 +97,7 @@ export function SharePicker({ chosen, room, onAdd, onAddMany, allow, single = fa
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {shown.map(p => (
             <button key={p.symbol} style={{ ...CHIP, opacity: has(p.symbol) ? 0.45 : 1 }} disabled={has(p.symbol)} onClick={() => add(p.symbol)}
-              title={p.name} aria-label={has(p.symbol) ? `${p.symbol} added` : `${single ? 'Choose' : 'Add'} ${p.symbol}`}>
+              title={p.name} aria-label={has(p.symbol) ? `${p.symbol} ${takenLabel.toLowerCase()}` : `${single ? 'Choose' : 'Add'} ${p.symbol}`}>
               {has(p.symbol) ? '✓' : <IconPlus size={11} />} {p.symbol}
             </button>
           ))}
@@ -129,7 +129,7 @@ export function SharePicker({ chosen, room, onAdd, onAddMany, allow, single = fa
                 <button key={r.ticker} role="option" aria-selected={has(s)} onClick={() => { add(s); setQuery(''); setResults([]) }}
                   style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, padding: '8px 12px', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border)', cursor: 'pointer', color: 'var(--text)', textAlign: 'left', fontSize: 13 }}>
                   <span><b>{s}</b> <span style={{ color: 'var(--text2)' }}>{r.name}</span></span>
-                  <span style={{ ...SUB, whiteSpace: 'nowrap' }}>{has(s) ? 'Added' : r.exchange}</span>
+                  <span style={{ ...SUB, whiteSpace: 'nowrap' }}>{has(s) ? takenLabel : r.exchange}</span>
                 </button>
               )
             })}

@@ -363,6 +363,19 @@ export const api = {
     apiFetch(`/api/leagues/${encodeURIComponent(id)}/team`, { method: 'PUT', body: JSON.stringify({ picks }) }),
   leagueSwap: (id: string, sold: string, bought: string): Promise<unknown> =>
     apiFetch(`/api/leagues/${encodeURIComponent(id)}/swaps`, { method: 'POST', body: JSON.stringify({ sold, bought }) }),
+  leagueRecord: (): Promise<unknown> => apiFetch('/api/leagues/record'),
+  startLeagueDraft: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}/draft`, { method: 'POST' }),
+  leagueDraftPick: (id: string, n: number, symbol: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/draft/pick`, { method: 'POST', body: JSON.stringify({ n, symbol }) }),
+  saveLeagueWishlist: (id: string, symbols: string[]): Promise<{ wishlist: string[] }> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/wishlist`, { method: 'PUT', body: JSON.stringify({ symbols }) }),
+  leagueChat: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}/chat`),
+  sendLeagueChat: (id: string, body: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/chat`, { method: 'POST', body: JSON.stringify({ body }) }),
+  removeLeagueChat: (id: string, messageId: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/chat/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+  reportLeagueChat: (id: string, messageId: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/chat/${encodeURIComponent(messageId)}/report`, { method: 'POST' }),
   leaveLeague: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}/leave`, { method: 'POST' }),
   removeLeagueMember: (id: string, userId: string): Promise<unknown> =>
     apiFetch(`/api/leagues/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),

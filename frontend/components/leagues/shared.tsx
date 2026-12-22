@@ -6,8 +6,13 @@ export type Market = 'NZX' | 'ASX' | 'US'
 export interface Rules {
   preset: string; budget: number; weeks: number; min_picks: number; max_picks: number; max_weight: number
   markets: Market[]; funds: boolean; swaps: number; entry: number; payout: number[]
+  draft?: boolean; turn_minutes?: number
 }
-export type State = 'open' | 'waiting' | 'live' | 'finishing' | 'finished'
+export interface Person { id: string; name: string; avatarColor?: string; avatarEmoji?: string; avatarUrl?: string }
+export const marketOf = (s: string) => (s.endsWith('.NZ') ? 'NZX' : s.endsWith('.AX') ? 'ASX' : 'US')
+export const TURNS: [number, string][] = [[2, '2 minutes'], [60, '1 hour'], [480, '8 hours'], [1440, '1 day']]
+export const turnText = (m = 480) => TURNS.find(t => t[0] === m)?.[1] ?? `${m} minutes`
+export type State = 'open' | 'drafting' | 'ready' | 'waiting' | 'live' | 'finishing' | 'finished'
 
 export const CARD: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 18, boxShadow: 'var(--sh)' }
 export const TITLE: React.CSSProperties = { fontFamily: 'Syne, sans-serif', fontWeight: 800, fontSize: 24, display: 'flex', alignItems: 'center', gap: 8 }
@@ -30,12 +35,13 @@ export function rulesList(r: Rules, swapWeeks = 4): string[] {
   const markets = r.markets.length === 3 ? 'NZX, ASX and US shares' : `${r.markets.join(' and ')} shares`
   return [
     lengthOf(r.weeks),
+    ...(r.draft ? ['Draft: take turns, no share twice', `${turnText(r.turn_minutes)} a turn`] : []),
     r.min_picks === r.max_picks ? `${r.min_picks} pick${r.min_picks === 1 ? '' : 's'}` : `${r.min_picks} to ${r.max_picks} picks`,
-    r.max_weight < 100 ? `Up to ${r.max_weight}% in one pick` : 'Any amount in one pick',
+    r.draft ? 'Equal amounts in each' : r.max_weight < 100 ? `Up to ${r.max_weight}% in one pick` : 'Any amount in one pick',
     `${markets}${r.funds ? ' and funds' : ', no funds'}`,
     r.swaps ? `${r.swaps} swap${r.swaps === 1 ? '' : 's'} every ${swapWeeks} weeks` : 'No swaps',
     `${nzd(r.budget)} pretend budget`,
     r.entry ? `${nzd(r.entry)} pretend entry each. ${payoutText(r.payout)}` : 'No pot, just bragging rights',
   ]
 }
-export const stateText: Record<State, string> = { open: 'Picking teams', waiting: 'Needs a new start date', live: 'Running', finishing: 'Final prices coming in', finished: 'Finished' }
+export const stateText: Record<State, string> = { open: 'Picking teams', drafting: 'Draft under way', ready: 'Teams are set', waiting: 'Needs a new start date', live: 'Running', finishing: 'Final prices coming in', finished: 'Finished' }

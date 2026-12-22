@@ -3,6 +3,7 @@ import { loadListings, marketOf } from './leaguePrices';
 import { toSymbol } from './mirrorPortfolios';
 import { nzDate } from './snapshots';
 import { type LeagueRules } from './leagueRules';
+import { advanceDraft, type DraftNews } from './leagueDraft';
 import { scoreLeague, lockTime, endTime, swapPeriod, addDays, dayDiff, type Pick, type Prices, type Swap, type Table } from './leagueEngine';
 
 // Leagues: reading them, checking teams, finishing them and telling people
@@ -10,35 +11,39 @@ import { scoreLeague, lockTime, endTime, swapPeriod, addDays, dayDiff, type Pick
 
 export interface LeagueRow {
   id: string; owner_id: string | null; name: string; rules: LeagueRules; starts_on: string; ends_on: string;
-  invite_code: string; results: Table | null; finished_at: string | null; created_at: string;
+  invite_code: string; draft: { started_at: string; order: string[]; done?: boolean } | null; results: Table | null; finished_at: string | null; created_at: string;
 }
-export interface MemberRow { league_id: string; user_id: string; picks: Pick[]; picked_at: string | null; last_rank: number | null; left_at: string | null; joined_at: string }
+export interface MemberRow { league_id: string; user_id: string; picks: Pick[]; picked_at: string | null; last_rank: number | null; left_at: string | null; joined_at: string; wishlist: string[]; chat_read_at: string | null }
 export interface SwapRow extends Swap { league_id: string; user_id: string; period: number; n: number }
 
 export const MAX_MEMBERS = 20;
 export const MAX_LEAGUES = 10;
-export const LEAGUE_COLS = 'id, owner_id, name, rules, starts_on, ends_on, invite_code, results, finished_at, created_at';
+export const LEAGUE_COLS = 'id, owner_id, name, rules, starts_on, ends_on, invite_code, draft, results, finished_at, created_at';
 
 /**
- * open      picking teams, before the start
+ * open      picking teams, or waiting for a draft to begin, before the start
+ * drafting  taking turns to pick
+ * ready     the draft is done and the start date is still to come
  * waiting   the start date passed without two teams, so it needs a new one
  * live      running
  * finishing the end has passed and the final prices are still coming in
  * finished  results are final
  */
-export type LeagueState = 'open' | 'waiting' | 'live' | 'finishing' | 'finished';
+export type LeagueState = 'open' | 'drafting' | 'ready' | 'waiting' | 'live' | 'finishing' | 'finished';
 export const playing = (members: MemberRow[]) => members.filter(m => !m.left_at && m.picks.length > 0);
 export function stateOf(l: LeagueRow, members: MemberRow[], now = Date.now()): LeagueState {
   if (l.results) return 'finished';
-  if (now < lockTime(l.starts_on)) return 'open';
+  if (now < lockTime(l.starts_on)) return !l.draft ? 'open' : l.draft.done ? 'ready' : 'drafting';
   // Someone leaving part-way doesn't put a running league back to picking teams.
   if (members.filter(m => m.picks.length > 0).length < 2) return 'waiting';
   return now >= endTime(l.ends_on) ? 'finishing' : 'live';
 }
 
+export const notStarted = (s: LeagueState) => s === 'open' || s === 'waiting' || s === 'drafting' || s === 'ready';
+
 export async function membersOf(sb: SupabaseClient, ids: string[]): Promise<MemberRow[]> {
   if (!ids.length) return [];
-  const { data, error } = await sb.from('league_members').select('league_id, user_id, picks, picked_at, last_rank, left_at, joined_at').in('league_id', ids).order('joined_at');
+  const { data, error } = await sb.from('league_members').select('league_id, user_id, picks, picked_at, last_rank, left_at, joined_at, wishlist, chat_read_at').in('league_id', ids).order('joined_at');
   if (error) throw error;
   return (data ?? []) as MemberRow[];
 }
@@ -49,7 +54,7 @@ export async function swapsOf(sb: SupabaseClient, leagueId: string): Promise<Swa
 }
 
 /** One share against a league's rules; the reason it can't be picked, or null. */
-function notAllowed(symbol: string, rules: LeagueRules, prices: Prices): string | null {
+export function notAllowed(symbol: string, rules: LeagueRules, prices: Prices): string | null {
   const listing = prices.get(symbol);
   const lately = listing?.sessions[listing.sessions.length - 1];
   if (!rules.markets.includes(marketOf(symbol))) return `${symbol} isn't on a market this league uses (${rules.markets.join(', ')}).`;
@@ -143,9 +148,11 @@ export async function checkLeagues(sb: SupabaseClient, today: string, wants: (id
   const { data, error } = await sb.from('leagues').select(LEAGUE_COLS).is('results', null);
   if (error || !data?.length) return 0; // also before leagues_migration.sql
   let made = 0;
-  for (const l of data as LeagueRow[]) {
+  for (const row of data as LeagueRow[]) {
+    let l = row;
     try {
-      const everyone = await membersOf(sb, [l.id]);
+      let everyone = await membersOf(sb, [l.id]);
+      ({ league: l, members: everyone } = await advanceDraft(sb, l, everyone, draftNews(l, everyone, wants, async (id, n) => { if (await notify(id, n)) made++; }), load, now));
       const members = everyone.filter(m => !m.left_at);
       const link = `/app/leagues/${l.id}`;
       const tell = async (id: string, key: string, type: string, title: string, body: string) => {
@@ -154,10 +161,13 @@ export async function checkLeagues(sb: SupabaseClient, today: string, wants: (id
       const state = stateOf(l, everyone, now);
 
       if (state === 'open') {
-        if (l.starts_on === addDays(today, 1)) for (const m of members.filter(m => !m.picks.length))
+        if (l.rules.draft) {
+          if (l.owner_id && l.starts_on <= addDays(today, 2) && members.some(m => m.user_id === l.owner_id)) await tell(l.owner_id, `draft-soon-${l.starts_on}`, 'league_pick', `Start the draft for “${l.name}”`, `The league begins on ${niceDate(l.starts_on)}. Any turns still to come by then are picked by Fennec.`);
+        } else if (l.starts_on === addDays(today, 1)) for (const m of members.filter(m => !m.picks.length))
           await tell(m.user_id, `pick-${l.starts_on}`, 'league_pick', `Pick your team for “${l.name}”`, 'The league starts tomorrow and teams lock at midnight tonight. Without a team you miss out.');
         continue;
       }
+      if (state === 'drafting' || state === 'ready') continue;
       if (state === 'waiting') {
         if (l.owner_id && members.some(m => m.user_id === l.owner_id)) await tell(l.owner_id, `waiting-${l.starts_on}`, 'league_pick', `“${l.name}” couldn't start`, 'It needs at least two people with a team. Set a new start date and give your friends a nudge.');
         continue;
@@ -208,8 +218,33 @@ export async function checkLeagues(sb: SupabaseClient, today: string, wants: (id
           won ? `You're manager of the week in “${l.name}”` : `Week ${week.week} of “${l.name}”: ${list(others)} did best`,
           `${won && others.length ? `Shared with ${list(others)}. ` : ''}The best team ${week.gain_pct < 0 ? 'lost least with' : 'made'} ${pct(week.gain_pct)} this week. You're ${placeName(s.rank)} of ${table.settled.length}.`);
       }
-    } catch (e: any) { console.error(`[leagues] check ${l.id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+    } catch (e: any) { console.error(`[leagues] check ${row.id.slice(0, 8)} failed: ${e?.message ?? e}`); }
   }
   return made;
 }
 export const niceDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+/** Tells people what's happened in a draft. Quick drafts are watched live, so only their start is announced. */
+export function draftNews(l: LeagueRow, members: MemberRow[], wants: (id: string) => boolean, send: (userId: string, n: { type: string; title: string; body: string; link: string; key: string }) => Promise<void>): DraftNews {
+  const quick = (l.rules.turn_minutes ?? 480) < 60;
+  // Keyed by when the draft began, so nothing is said twice.
+  const tell = async (id: string, key: string, type: string, title: string, body: string) => { if (wants(id)) await send(id, { type, title, body, link: `/app/leagues/${l.id}`, key: `league-draft-${key}-${l.id}` }); };
+  const time = (l.rules.turn_minutes ?? 480) >= 1440 ? 'a day' : (l.rules.turn_minutes ?? 480) >= 120 ? `${(l.rules.turn_minutes ?? 480) / 60} hours` : l.rules.turn_minutes === 60 ? 'an hour' : `${l.rules.turn_minutes} minutes`;
+  return async e => {
+    if (e.kind === 'done') { for (const m of members.filter(m => !m.left_at)) await tell(m.user_id, 'done', 'league_draft', `The draft for “${l.name}” is done`, `Every team is set. The league starts on ${niceDate(l.starts_on)}.`); return; }
+    if (e.kind === 'turn') { if (!quick || e.n === 0) await tell(e.user_id, `turn-${e.n}`, 'league_draft', `Your turn to pick in “${l.name}”`, `You have ${time}. After that, Fennec picks for you from your wish list.`); return; }
+    if (!quick) await tell(e.user_id, `auto-${e.n}`, 'league_draft', `Fennec picked ${e.symbol} for you in “${l.name}”`, "Your time ran out. Add shares to your wish list so it picks ones you'd like.");
+  };
+}
+
+/** Drafts with slow turns move on even when nobody's looking: called every 15 minutes. */
+export async function tickDrafts(sb: SupabaseClient, wants: (id: string) => boolean, notify: Notify): Promise<number> {
+  const { data, error } = await sb.from('leagues').select(LEAGUE_COLS).is('results', null).not('draft', 'is', null);
+  if (error) return 0; // before leagues_extras_migration.sql
+  let made = 0;
+  for (const l of ((data ?? []) as LeagueRow[]).filter(l => !l.draft?.done)) {
+    try { const members = await membersOf(sb, [l.id]); await advanceDraft(sb, l, members, draftNews(l, members, wants, async (id, n) => { if (await notify(id, n)) made++; })); }
+    catch (e: any) { console.error(`[leagues] draft ${l.id.slice(0, 8)} failed: ${e?.message ?? e}`); }
+  }
+  return made;
+}

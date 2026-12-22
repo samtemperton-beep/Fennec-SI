@@ -8,13 +8,14 @@ import { IconTournament, IconPlus, IconX, IconChevronRight } from '@tabler/icons
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd } from '@/components/deals/shared'
-import { CARD, TITLE, addDays, defaultStart, lengthOf, longDate, pct, place, rulesList, stateText, tone, type Market, type Rules, type State } from './shared'
+import { Record as SeasonRecord } from './Record'
+import { CARD, TURNS, TITLE, addDays, defaultStart, lengthOf, longDate, pct, place, rulesList, stateText, tone, type Market, type Rules, type State } from './shared'
 
 // Community → Leagues: friends each pick a team of shares with the same pretend
 // budget and see whose does best. This page lists yours, makes a new one and
 // opens a friend's invite (?join=CODE).
 
-interface Row { id: string; name: string; preset: string; state: State; starts_on: string; ends_on: string; people: number; picked: boolean; mine: { rank: number; gain_pct: number; of: number } | null }
+interface Row { id: string; name: string; preset: string; state: State; starts_on: string; ends_on: string; people: number; draft: boolean; my_turn: boolean; unread: number; picked: boolean; mine: { rank: number; gain_pct: number; of: number } | null }
 interface Preset { id: string; name: string; desc: string; rules: Rules }
 interface Data { leagues: Row[]; presets: Preset[]; today: string; max: number; swap_weeks: number }
 interface Invite { id: string; name: string; rules: Rules; starts_on: string; ends_on: string; owner: string | null; people: number; state: State; joined: boolean; full: boolean }
@@ -59,9 +60,11 @@ export function LeaguesPage() {
           <div>
             <p style={H2}>{l.name}</p>
             <p style={{ ...SUB, marginTop: 2 }}>
-              {stateText[l.state]} · {l.people} {l.people === 1 ? 'person' : 'people'} · {l.state === 'open' ? `starts ${longDate(l.starts_on)}` : l.state === 'live' ? `ends ${longDate(l.ends_on)}` : l.state === 'waiting' ? 'not enough teams were picked in time' : `ended ${longDate(l.ends_on)}`}
+              {l.state === 'open' && l.draft ? 'Waiting for the draft' : stateText[l.state]} · {l.people} {l.people === 1 ? 'person' : 'people'} · {l.state === 'open' || l.state === 'drafting' || l.state === 'ready' ? `starts ${longDate(l.starts_on)}` : l.state === 'live' ? `ends ${longDate(l.ends_on)}` : l.state === 'waiting' ? 'not enough teams were picked in time' : `ended ${longDate(l.ends_on)}`}
             </p>
-            {l.state === 'open' && !l.picked && <p style={{ ...SUB, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>You haven’t picked your team yet</p>}
+            {l.unread > 0 && <p style={{ ...SUB, fontWeight: 700, color: 'var(--primary)', marginTop: 2 }}>{l.unread >= 99 ? '99+' : l.unread} new message{l.unread === 1 ? '' : 's'}</p>}
+            {l.my_turn && <p style={{ ...SUB, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>It’s your turn to pick</p>}
+            {l.state === 'open' && !l.draft && !l.picked && <p style={{ ...SUB, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>You haven’t picked your team yet</p>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {l.mine && <div style={{ textAlign: 'right' }}><p style={{ fontWeight: 800, fontSize: 18 }}>{place(l.mine.rank)} <span style={{ ...SUB, fontWeight: 400 }}>of {l.mine.of}</span></p><p style={{ fontSize: 13, fontWeight: 600, color: tone(l.mine.gain_pct) }}>{pct(l.mine.gain_pct)}</p></div>}
@@ -69,6 +72,8 @@ export function LeaguesPage() {
           </div>
         </Link>
       ))}
+
+      {leagues.some(l => l.state === 'finished') && <SeasonRecord />}
 
       <p style={{ ...SUB, fontSize: 11 }}>
         Leagues use pretend money only: nothing is bought, and Fennec doesn’t take, hold or pay out money. They’re a game, not financial advice, and a strategy that wins over a few weeks can be a risky way to invest.
@@ -87,6 +92,7 @@ function InviteCard({ code }: { code: string }) {
 
   if (error) return <div style={CARD}><p style={H2}>That invite didn’t open</p><p style={{ ...SUB, marginTop: 4 }}>{error}</p></div>
   if (!invite) return <div style={CARD}><LoadingSpinner /></div>
+  const drafted = invite.state === 'drafting' || invite.state === 'ready'
   const started = invite.state !== 'open' && invite.state !== 'waiting'
 
   async function join() {
@@ -102,7 +108,7 @@ function InviteCard({ code }: { code: string }) {
       <RuleChips rules={invite.rules} />
       <div style={{ marginTop: 14 }}>
         {invite.joined ? <Link href={`/app/leagues/${invite.id}`} style={{ ...PRIMARY, textDecoration: 'none', padding: '9px 16px', fontSize: 13 }}>Open the league</Link>
-          : started ? <p style={SUB}>This league has already started, so nobody new can join.</p>
+          : started ? <p style={SUB}>{drafted ? 'The draft for this league has already begun' : 'This league has already started'}, so nobody new can join.</p>
           : invite.full ? <p style={SUB}>This league is full.</p>
           : <button disabled={busy} onClick={join} style={{ ...PRIMARY, padding: '9px 16px', fontSize: 13, opacity: busy ? 0.6 : 1 }}>Join the league</button>}
       </div>
@@ -135,7 +141,7 @@ function NewLeague({ presets, today, swapWeeks, onCancel }: { presets: Preset[];
   const payout = split === 'winner' ? [100] : split === 'ranked' ? RANKED : own.split(/[\s,/]+/).filter(Boolean).map(Number)
 
   function choose(p: Preset) {
-    setRules({ ...p.rules, budget: rules.budget, entry: rules.entry })
+    setRules({ ...p.rules, budget: rules.budget, entry: rules.entry, ...(p.rules.draft ? { turn_minutes: rules.turn_minutes ?? p.rules.turn_minutes } : {}) })
     setSplit(p.rules.payout.length === 1 ? 'winner' : 'ranked')
   }
   async function make() {
@@ -187,10 +193,16 @@ function NewLeague({ presets, today, swapWeeks, onCancel }: { presets: Preset[];
       {custom && (
         <div style={{ ...grid, marginTop: 14 }}>
           {number('Weeks', 'weeks', 1, 52)}
-          {number('Fewest picks', 'min_picks', 1, 20)}
-          {number('Most picks', 'max_picks', 1, 20)}
-          {number('Most in one pick, %', 'max_weight', 5, 100)}
-          {number(`Swaps every ${swapWeeks} weeks`, 'swaps', 0, 20)}
+          {rules.draft ? number('Picks each', 'max_picks', 1, 10) : <>
+            {number('Fewest picks', 'min_picks', 1, 20)}
+            {number('Most picks', 'max_picks', 1, 20)}
+            {number('Most in one pick, %', 'max_weight', 5, 100)}
+            {number(`Swaps every ${swapWeeks} weeks`, 'swaps', 0, 20)}
+          </>}
+          <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+            <legend style={{ ...LABEL, marginBottom: 7 }}>Draft</legend>
+            <label style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={!!rules.draft} onChange={e => set({ draft: e.target.checked, turn_minutes: rules.turn_minutes ?? 480 })} /> Take turns, no share twice</label>
+          </fieldset>
           <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
             <legend style={{ ...LABEL, marginBottom: 7 }}>Can pick from</legend>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
@@ -200,6 +212,18 @@ function NewLeague({ presets, today, swapWeeks, onCancel }: { presets: Preset[];
               <label style={{ display: 'flex', gap: 5, alignItems: 'center' }}><input type="checkbox" checked={rules.funds} onChange={e => set({ funds: e.target.checked })} /> Funds</label>
             </div>
           </fieldset>
+        </div>
+      )}
+
+      {rules.draft && (
+        <div style={{ marginTop: 14 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, maxWidth: 270 }}>
+            <span style={LABEL}>Time for each turn</span>
+            <select value={rules.turn_minutes ?? 480} onChange={e => set({ turn_minutes: Number(e.target.value) })} style={inp}>
+              {TURNS.map(([m, t]) => <option key={m} value={m}>{t}{m === 2 ? ' (everyone online together)' : ''}</option>)}
+            </select>
+          </label>
+          <p style={{ ...SUB, marginTop: 6 }}>If someone’s time runs out, Fennec picks for them. The draft has to be done by the start date, so leave a few days for longer turns.</p>
         </div>
       )}
 

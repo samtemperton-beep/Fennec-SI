@@ -11,13 +11,14 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { SharePicker, even, type Holding } from '@/components/shared/SharePicker'
 import { MirrorChart } from '@/components/mirrors/MirrorChart'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd } from '@/components/deals/shared'
-import { CARD, TITLE, addDays, defaultStart, longDate, pct, place, stateText, tone, type Rules, type State } from './shared'
+import { Chat } from './Chat'
+import { DraftBoard, DraftRoom, DraftSetup, type Draft } from './DraftRoom'
+import { CARD, TITLE, marketOf, addDays, defaultStart, longDate, pct, place, stateText, tone, type Person, type Rules, type State } from './shared'
 import { RuleChips } from './LeaguesPage'
 
 // One league: inviting friends and picking a team before it starts, then the
 // table, chart, everyone's picks and swaps, and the result at the end.
 
-interface Person { id: string; name: string; avatarColor?: string; avatarEmoji?: string; avatarUrl?: string }
 interface Position { symbol: string; name: string; value: number; weight: number; gain_pct: number | null; waiting: boolean; swapping_to: string | null }
 interface Standing { user_id: string; value: number; gain_pct: number; rank: number; payout: number; weeks_won: number; positions: Position[] }
 interface Table { as_of: string; pot: number; standings: Standing[]; weeks: { week: number; from: string; to: string; winners: string[]; gain_pct: number }[]; series: { user_id: string; points: { date: string; value: number }[] }[] }
@@ -27,10 +28,10 @@ interface League {
   people: Person[]; members: { user_id: string; picked: boolean }[]; my_picks: Holding[]
   swaps: { user_id: string; sold: string; bought: string; made_at: string }[]; swaps_left: number; swaps_renew_on: string; swap_weeks: number
   table: Table | null; unpriced: string[]
+  draft: Draft | null; wishlist: string[]; pool: number; unread: number
 }
 
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)']
-const marketOf = (s: string) => (s.endsWith('.NZ') ? 'NZX' : s.endsWith('.AX') ? 'ASX' : 'US')
 
 export function LeaguePage({ id }: { id: string }) {
   const router = useRouter()
@@ -39,11 +40,21 @@ export function LeaguePage({ id }: { id: string }) {
   const load = () => api.league(id).then(d => { setL(d as League); setError(null) }, (e: Error) => setError(e.message))
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Keep up with a draft while it's on screen, more often when turns are short.
+  // Before it begins, look now and then so everyone sees it start.
+  const watching = l?.state === 'drafting' ? ((l.rules.turn_minutes ?? 480) < 60 ? 5_000 : 30_000) : l?.state === 'open' && l.rules.draft ? 30_000 : 0
+  useEffect(() => {
+    if (!watching) return
+    const t = setInterval(() => { if (!document.hidden) load() }, watching)
+    return () => clearInterval(t)
+  }, [watching, id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const back = <Link href="/app/leagues" style={{ ...SUB, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}><IconArrowLeft size={13} /> All leagues</Link>
   if (error && !l) return <div>{back}<div style={{ ...CARD, marginTop: 10 }}><p style={H2}>Leagues</p><p style={{ ...SUB, marginTop: 6 }}>{error}</p></div></div>
   if (!l) return <LoadingSpinner />
 
-  const before = l.state === 'open' || l.state === 'waiting'
+  const drafted = l.state === 'drafting' || l.state === 'ready'
+  const before = l.state === 'open' || l.state === 'waiting' || drafted
   async function leave() {
     if (!l) return
     const deleting = before && l.is_owner
@@ -57,19 +68,24 @@ export function LeaguePage({ id }: { id: string }) {
       <div>
         {back}
         <h1 style={{ ...TITLE, marginTop: 8 }}><IconTournament size={22} /> {l.name}</h1>
-        <p style={{ ...SUB, fontSize: 13, marginTop: 4 }}>{stateText[l.state]} · {longDate(l.starts_on)} to {longDate(l.ends_on)}</p>
+        <p style={{ ...SUB, fontSize: 13, marginTop: 4 }}>{l.state === 'open' && l.rules.draft ? 'Waiting for the draft' : stateText[l.state]} · {longDate(l.starts_on)} to {longDate(l.ends_on)}</p>
         <RuleChips rules={l.rules} swapWeeks={l.swap_weeks} />
         {l.unnamed && <p style={{ ...SUB, marginTop: 10 }}>The others see you as “Fennec member”. <Link href="/app/settings" style={{ color: 'var(--primary)', fontWeight: 600 }}>Add a username</Link> so they know who you are.</p>}
       </div>
 
-      {before ? <Before l={l} reload={load} /> : <Playing l={l} reload={load} />}
+      {l.state === 'drafting' && l.draft ? <DraftRoom l={l} draft={l.draft} reload={load} />
+        : l.state === 'ready' && l.draft ? <Ready l={l} draft={l.draft} reload={load} />
+        : before ? <Before l={l} reload={load} /> : <Playing l={l} reload={load} />}
+      {!before && l.draft && <DraftBoard draft={l.draft} people={l.people} me={l.me} title="How the draft went" />}
+
+      <Chat id={l.id} me={l.me} isOwner={l.is_owner} people={l.people} />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <p style={{ ...SUB, fontSize: 11, maxWidth: 680 }}>
-          Pretend money only: nothing is bought, and Fennec doesn’t take, hold or pay out money. Picks count from the close of the next trading day after the league starts, and swaps go through at the close of the next trading day that opens after you make them.
+          Pretend money only: nothing is bought, and Fennec doesn’t take, hold or pay out money. Picks count from the close of the next trading day after the league starts{l.rules.swaps > 0 ? ', and swaps go through at the close of the next trading day that opens after you make them' : ''}.
           Scores use share prices alone, with no dividends, fees, tax or exchange-rate moves. Prices can be delayed. This is a game, not financial advice.
         </p>
-        <button style={BTN} onClick={leave}>{before && l.is_owner ? 'Delete league' : 'Leave league'}</button>
+        {(l.state !== 'drafting' || l.is_owner) && <button style={BTN} onClick={leave}>{before && l.is_owner ? 'Delete league' : 'Leave league'}</button>}
       </div>
     </div>
   )
@@ -100,19 +116,19 @@ function Before({ l, reload }: { l: League; reload: () => void }) {
     <>
       {l.state === 'waiting' && (
         <div style={{ ...CARD, borderLeft: '4px solid #f59e0b' }}>
-          <p style={H2}>The start date passed without two teams</p>
+          <p style={H2}>{l.rules.draft ? 'The start date passed before the draft' : 'The start date passed without two teams'}</p>
           <p style={{ ...SUB, marginTop: 4 }}>{l.is_owner ? 'Choose a new start date below, then give your friends a nudge.' : `${person(l.owner_id ?? '')?.name ?? 'The person who made it'} needs to choose a new start date.`}</p>
         </div>
       )}
       <div style={CARD}>
         <p style={H2}>Invite your friends</p>
-        <p style={{ ...SUB, marginTop: 2 }}>Anyone with this link can join until the league starts, up to {l.max_people} people. New to Fennec? They can sign up free from the link.</p>
+        <p style={{ ...SUB, marginTop: 2 }}>Anyone with this link can join until the {l.rules.draft ? 'draft' : 'league'} starts, up to {l.max_people} people. New to Fennec? They can sign up free from the link.</p>
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           <input readOnly value={link} onFocus={e => e.target.select()} aria-label="Invite link" style={{ ...inp, flex: '1 1 260px', width: 'auto' }} />
           <button style={PRIMARY} onClick={copy}><IconCopy size={13} /> Copy link</button>
           {typeof navigator !== 'undefined' && 'share' in navigator && <button style={BTN} onClick={share}><IconShare size={13} /> Share</button>}
         </div>
-        <p style={{ ...LABEL, margin: '16px 0 8px' }}>Who’s in: {l.members.length}, {ready} with a team</p>
+        <p style={{ ...LABEL, margin: '16px 0 8px' }}>Who’s in: {l.members.length}{l.rules.draft ? '' : `, ${ready} with a team`}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {l.members.map(m => {
             const p = person(m.user_id)
@@ -121,7 +137,7 @@ function Before({ l, reload }: { l: League; reload: () => void }) {
               <div key={m.user_id} style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}>
                 <Avatar username={p.name} avatarColor={p.avatarColor} avatarEmoji={p.avatarEmoji} avatarUrl={p.avatarUrl} size={28} />
                 <span style={{ fontWeight: 600 }}>{p.name}{m.user_id === l.me ? ' (you)' : ''}</span>
-                <span style={{ ...SUB, display: 'inline-flex', alignItems: 'center', gap: 3 }}>{m.picked ? <><IconCheck size={13} style={{ color: 'var(--green)' }} /> Team picked</> : 'Still picking'}</span>
+                {!l.rules.draft && <span style={{ ...SUB, display: 'inline-flex', alignItems: 'center', gap: 3 }}>{m.picked ? <><IconCheck size={13} style={{ color: 'var(--green)' }} /> Team picked</> : 'Still picking'}</span>}
                 {l.is_owner && m.user_id !== l.me && <button aria-label={`Remove ${p.name}`} style={{ ...BTN, border: 'none', padding: 4 }} onClick={() => remove(p)}><IconX size={13} /></button>}
               </div>
             )
@@ -135,7 +151,32 @@ function Before({ l, reload }: { l: League; reload: () => void }) {
           </div>
         )}
       </div>
-      <TeamPicker l={l} onSaved={reload} />
+      {l.rules.draft ? <DraftSetup l={l} reload={reload} /> : <TeamPicker l={l} onSaved={reload} />}
+    </>
+  )
+}
+
+/** The draft is done and the league hasn't begun. */
+function Ready({ l, draft, reload }: { l: League; draft: Draft; reload: () => void }) {
+  const [start, setStart] = useState(l.starts_on)
+  async function move() {
+    try { await api.updateLeague(l.id, { starts_on: start }); toast.success('Start date changed'); reload() } catch (e: any) { toast.error(e.message) }
+  }
+  return (
+    <>
+      <div style={CARD}>
+        <p style={H2}>The draft is done</p>
+        <p style={{ ...SUB, marginTop: 2 }}>The league starts on {longDate(l.starts_on)}, with equal money in each pick. Your team:</p>
+        <ul style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0 0', padding: 0, listStyle: 'none' }}>{l.my_picks.map(p => <li key={p.symbol} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 9px', fontSize: 12, fontWeight: 600 }}>{p.symbol}</li>)}</ul>
+        {l.is_owner && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={LABEL}>Starts on</span>
+              <input type="date" value={start} min={addDays(l.today, 1)} max={addDays(l.today, 60)} onChange={e => setStart(e.target.value)} style={{ ...inp, width: 170 }} /></label>
+            {start !== l.starts_on && <button style={PRIMARY} onClick={move}>Change start date</button>}
+          </div>
+        )}
+      </div>
+      <DraftBoard draft={draft} people={l.people} me={l.me} title="Everyone’s picks" />
     </>
   )
 }

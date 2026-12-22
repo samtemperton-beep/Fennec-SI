@@ -4,7 +4,7 @@ import ws from 'ws';
 import { escapeHtml } from './adminEmail';
 import { notifyBuddies, refreshFor } from './rewards';
 import { checkMirrors, usersWithMirrors, checkPortfolios, usersWithPortfolios } from './mirrorAlerts';
-import { checkLeagues } from './leagues';
+import { checkLeagues, tickDrafts } from './leagues';
 
 // One place that writes notifications and emails them (notifications_migration.sql).
 //
@@ -451,6 +451,9 @@ export async function notificationTick() {
       }
       if (made) console.log(`[notify] ${made} money notification(s)`);
     }
+
+    // League drafts: pick for anyone whose turn has run out.
+    await tickDrafts(supabase, id => pOf(id).league_alerts, (u, n) => notify(u, n)).catch((e: any) => console.error('[notify] drafts failed:', e?.message ?? e));
 
     // Emails.
     const { data: pending } = await supabase.from('notifications').select('user_id')

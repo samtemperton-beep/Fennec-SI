@@ -95,6 +95,8 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   league_start: { icon: IconTournament, color: '#2c6e6a', group: 'community' },
   league_passed: { icon: IconTournament, color: '#5b7cf0', group: 'community' },
   league_week: { icon: IconTournament, color: '#a855f7', group: 'community' },
+  league_draft: { icon: IconTournament, color: '#f59e0b', group: 'community' },
+  league_chat: { icon: IconTournament, color: '#a855f7', group: 'community' },
   league_final: { icon: IconTournament, color: '#f59e0b', group: 'community' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
@@ -633,7 +635,7 @@ export default function NotificationsPage() {
 
           <Section icon={IconUsers} color="#a855f7" title="Community">
             <Row k="community_alerts" label="Replies to your posts" desc="When someone replies to something you posted" />
-            <Row k="league_alerts" label="Leagues" desc="Friends joining, a reminder to pick your team, when someone passes you, manager of the week and the final result" />
+            <Row k="league_alerts" label="Leagues" desc="Friends joining, a reminder to pick your team, your turn in a draft, new chat messages (once a day at most), when someone passes you, manager of the week and the final result" />
           </Section>
         </div>
       )}
