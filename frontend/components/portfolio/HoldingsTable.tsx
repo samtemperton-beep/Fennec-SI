@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { SignalBadge } from '@/components/shared/SignalBadge'
 import { fmtCurrency, fmtPct } from '@/lib/utils'
-import { IconChevronUp, IconChevronDown, IconLoader, IconExternalLink, IconShieldCheck, IconShield } from '@tabler/icons-react'
+import { IconChevronUp, IconChevronDown, IconLoader, IconExternalLink, IconShieldCheck, IconShield, IconTournament } from '@tabler/icons-react'
 import { type Broker, getStockUrl } from '@/lib/brokers'
 
 const BUBBLE_COLORS = ['#5B7CF0','#14B8A6','#22C55E','#F59E0B','#EF4444','#A855F7','#F97316','#0EA5E9','#EC4899','#6366F1']
@@ -36,9 +36,10 @@ interface Props {
   onDelete: (id: number) => void
   onAnalyze: (h: Holding) => void
   broker?: Broker | null
+  leagues?: Record<number, string> // holding id → the leagues it's marked for
 }
 
-export function HoldingsTable({ holdings, analyzingSet, onDelete, onAnalyze, broker }: Props) {
+export function HoldingsTable({ holdings, analyzingSet, onDelete, onAnalyze, broker, leagues }: Props) {
   const [sort, setSort] = useState<SortKey>('ticker')
   const [dir, setDir] = useState<1 | -1>(1)
   const [hoveredId, setHoveredId] = useState<number | null>(null)
@@ -127,6 +128,7 @@ export function HoldingsTable({ holdings, analyzingSet, onDelete, onAnalyze, bro
                           ? <IconShieldCheck size={11} style={{ color: 'var(--green)', flexShrink: 0 }} title="Verified via broker sync" />
                           : <IconShield size={11} style={{ color: 'var(--text3)', flexShrink: 0 }} title="Not verified — sync from your broker to verify" />
                         }
+                        {leagues?.[h.id] && <span role="img" title={`League investment: ${leagues[h.id]}`} aria-label={`League investment: ${leagues[h.id]}`} style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--primary)' }}><IconTournament size={13} /></span>}
                         <IconExternalLink size={11} style={{ color: 'var(--primary)', opacity: isHovered ? 1 : 0, transition: 'opacity 0.15s', flexShrink: 0 }} />
                       </div>
                       <p style={{ fontSize: 11, color: 'var(--text2)', marginTop: 1 }}>

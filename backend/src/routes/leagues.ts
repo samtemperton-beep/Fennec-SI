@@ -11,7 +11,8 @@ import { advanceDraft, currentTurn, draftPicksOf, poolSize, shuffle, turns, type
 import { emailAdmins, escapeHtml } from '../services/adminEmail';
 import { loadListings } from '../services/leaguePrices';
 import { toSymbol } from '../services/mirrorPortfolios';
-import { LEAGUE_COLS, MAX_LEAGUES, MAX_MEMBERS, checkSwap, checkTeam, draftNews, membersOf, niceDate, notAllowed, notStarted, playing, stateOf, swapsOf, tableFor, type LeagueRow, type MemberRow } from '../services/leagues';
+import { marksOf, realHoldings, viewMarks } from '../services/leagueReal';
+import { LEAGUE_COLS, MAX_LEAGUES, MAX_MEMBERS, checkSwap, checkTeam, draftNews, membersOf, niceDate, notAllowed, notStarted, playing, stateOf, swapsOf, tableFor, teamSymbols, type LeagueRow, type MemberRow } from '../services/leagues';
 
 // Leagues (services/leagues.ts): friends each pick a team of shares with the
 // same pretend budget. Pretend money only: there is deliberately no way to
@@ -33,7 +34,7 @@ const route = (what: string, fn: (req: any) => Promise<unknown>) => async (req: 
   try { res.json(await fn(req)); }
   catch (e: any) {
     if (e instanceof Refused) return res.status(e.status).json({ error: e.message });
-    if (/relation .*league.* does not exist|column .* does not exist|Could not find the table/i.test(e?.message ?? '')) return res.status(503).json({ error: 'Leagues need leagues_migration.sql and leagues_extras_migration.sql run in Supabase first.' });
+    if (/relation .*league.* does not exist|column .* does not exist|Could not find the table/i.test(e?.message ?? '')) return res.status(503).json({ error: 'Leagues need leagues_migration.sql, leagues_extras_migration.sql and leagues_real_shares_migration.sql run in Supabase first.' });
     console.error(`[leagues] ${what} failed:`, e?.message ?? e);
     res.status(500).json({ error: `Couldn't ${what} just now. Please try again.` });
   }
@@ -153,6 +154,56 @@ router.get('/record', requireAuth, route('load your record', async req => {
     const p: any = profiles?.find((x: any) => x.id === id);
     return { id, name: p ? p.username || 'Fennec member' : 'Former member', avatarColor: p?.avatar_color ?? undefined, avatarEmoji: p?.avatar_emoji ?? undefined, avatarUrl: p?.avatar_url ?? undefined };
   }) };
+}));
+
+// ── Real shares ──────────────────────────────────────────────────────────────
+// Your own shares, marked as belonging to a league. Only ever sent to you.
+
+const MAX_REAL = 50;
+
+// GET /api/leagues/real: your leagues, what you hold and what's marked.
+router.get('/real', requireAuth, route('load your league investments', async req => {
+  const { data, error } = await supabase.from('league_members').select(`picks, left_at, leagues(${LEAGUE_COLS})`).eq('user_id', req.user.id).is('left_at', null);
+  if (error) throw error;
+  const mine = (data ?? []).filter((r: any) => r.leagues) as any[];
+  if (!mine.length) return { leagues: [], holdings: [], marks: [] };
+  const [holdings, all, swaps] = await Promise.all([
+    realHoldings(supabase, req.user.id), marksOf(supabase, req.user.id),
+    supabase.from('league_swaps').select('league_id, sold, bought, made_at').eq('user_id', req.user.id).order('made_at'),
+  ]);
+  if (swaps.error) throw swaps.error;
+  const marks = await viewMarks(all.filter(m => mine.some(r => r.leagues.id === m.league_id)), holdings);
+  return {
+    leagues: mine.map(r => ({ id: r.leagues.id, name: r.leagues.name, finished: !!r.leagues.finished_at, team: teamSymbols(r.picks ?? [], (swaps.data ?? []).filter((s: any) => s.league_id === r.leagues.id) as any) })),
+    holdings, marks,
+  };
+}));
+
+// PUT /api/leagues/:id/real/:symbol { shares?, paid? }: blank follows the portfolio.
+router.put('/:id/real/:symbol', requireAuth, route('mark those shares', async req => {
+  const { league } = await forMember(req);
+  const symbol = toSymbol(req.params.symbol);
+  const held = symbol ? (await realHoldings(supabase, req.user.id, async () => new Map())).find(h => h.symbol === symbol) : undefined;
+  if (!symbol || !held) throw new Refused(400, "That share isn't in your portfolio. Add it there first.");
+  const blank = (v: unknown) => v == null || v === '';
+  const shares = blank(req.body?.shares) ? null : Number(req.body.shares);
+  const paid = blank(req.body?.paid) ? null : Number(req.body.paid);
+  if (shares != null && !(shares > 0)) throw new Refused(400, 'Enter how many shares to count.');
+  if (shares != null && shares > held.shares + 1e-6) throw new Refused(400, `You hold ${Number(held.shares.toFixed(4))} ${symbol}, so you can't count more than that.`);
+  if (paid != null && !(paid >= 0 && paid < 1e9)) throw new Refused(400, 'Enter what you paid for each share.');
+  const marks = (await marksOf(supabase, req.user.id)).filter(m => m.league_id === league.id);
+  if (marks.length >= MAX_REAL && !marks.some(m => m.symbol === symbol)) throw new Refused(400, `You can mark up to ${MAX_REAL} shares in a league.`);
+  const { error } = await supabase.from('league_real_shares').upsert({ league_id: league.id, user_id: req.user.id, symbol, shares, paid }, { onConflict: 'league_id,user_id,symbol' });
+  if (error) throw error;
+  return { ok: true };
+}));
+
+// Takes the mark off. The shares stay in the portfolio.
+router.delete('/:id/real/:symbol', requireAuth, route('take that off', async req => {
+  const { league } = await forMember(req);
+  const { error } = await supabase.from('league_real_shares').delete().eq('league_id', league.id).eq('user_id', req.user.id).eq('symbol', String(req.params.symbol).toUpperCase());
+  if (error) throw error;
+  return { ok: true };
 }));
 
 // GET /api/leagues/invite/:code: what you'd be joining.
@@ -435,6 +486,7 @@ router.post('/:id/leave', requireAuth, route('leave the league', async req => {
     : supabase.from('league_members').update({ left_at: new Date().toISOString() });
   const { error } = await q.eq('league_id', league.id).eq('user_id', req.user.id);
   if (error) throw error;
+  if (!before) await supabase.from('league_real_shares').delete().eq('league_id', league.id).eq('user_id', req.user.id);
   return { ok: true };
 }));
 

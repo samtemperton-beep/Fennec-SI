@@ -12,6 +12,7 @@ import { SharePicker, even, type Holding } from '@/components/shared/SharePicker
 import { MirrorChart } from '@/components/mirrors/MirrorChart'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd } from '@/components/deals/shared'
 import { Chat } from './Chat'
+import { RealShares } from './RealShares'
 import { DraftBoard, DraftRoom, DraftSetup, type Draft } from './DraftRoom'
 import { CARD, TITLE, marketOf, addDays, defaultStart, longDate, pct, place, stateText, tone, type Person, type Rules, type State } from './shared'
 import { RuleChips } from './LeaguesPage'
@@ -77,6 +78,8 @@ export function LeaguePage({ id }: { id: string }) {
         : l.state === 'ready' && l.draft ? <Ready l={l} draft={l.draft} reload={load} />
         : before ? <Before l={l} reload={load} /> : <Playing l={l} reload={load} />}
       {!before && l.draft && <DraftBoard draft={l.draft} people={l.people} me={l.me} title="How the draft went" />}
+
+      <RealShares leagueId={l.id} teamGain={l.table?.standings.find(s => s.user_id === l.me)?.gain_pct ?? null} />
 
       <Chat id={l.id} me={l.me} isOwner={l.is_owner} people={l.people} />
 

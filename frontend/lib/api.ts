@@ -363,6 +363,11 @@ export const api = {
     apiFetch(`/api/leagues/${encodeURIComponent(id)}/team`, { method: 'PUT', body: JSON.stringify({ picks }) }),
   leagueSwap: (id: string, sold: string, bought: string): Promise<unknown> =>
     apiFetch(`/api/leagues/${encodeURIComponent(id)}/swaps`, { method: 'POST', body: JSON.stringify({ sold, bought }) }),
+  leagueReal: (): Promise<unknown> => apiFetch('/api/leagues/real'),
+  markLeagueShares: (id: string, symbol: string, m: { shares: number | null; paid: number | null }): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/real/${encodeURIComponent(symbol)}`, { method: 'PUT', body: JSON.stringify(m) }),
+  unmarkLeagueShares: (id: string, symbol: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/real/${encodeURIComponent(symbol)}`, { method: 'DELETE' }),
   leagueRecord: (): Promise<unknown> => apiFetch('/api/leagues/record'),
   startLeagueDraft: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}/draft`, { method: 'POST' }),
   leagueDraftPick: (id: string, n: number, symbol: string): Promise<unknown> =>

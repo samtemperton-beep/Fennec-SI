@@ -19,6 +19,7 @@ import { PortfolioBalance } from '@/components/portfolio/PortfolioBalance'
 import { DividendIncome } from '@/components/portfolio/DividendIncome'
 import { yahooSymbol } from '@/lib/dividends'
 import { PerformanceVsMarket } from '@/components/portfolio/PerformanceVsMarket'
+import { RealShares } from '@/components/leagues/RealShares'
 import { FifTracker } from '@/components/portfolio/FifTracker'
 import { SnapshotHistory } from '@/components/shared/SnapshotHistory'
 import { BadgesDisplay } from '@/components/premium/BadgesDisplay'
@@ -99,6 +100,7 @@ export default function PortfolioPage() {
   const [statusKey, setStatusKey] = useState(0) // bumped to make the sync bar re-read its stored status
   const [cashAccounts, setCashAccounts] = useState<BrokerAccount[]>([]) // broker cash, from the last Akahu sync
   const [fx, setFx] = useState<{ rate: number; asOf: string } | null>(null) // NZD per 1 USD
+  const [leagueMarks, setLeagueMarks] = useState<Record<number, string>>({})
   const supabase = createClient()
 
   useEffect(() => {
@@ -515,8 +517,9 @@ export default function PortfolioPage() {
                   <IconUpload size={12} /> {holdings.length === 0 ? 'Import Holdings' : 'Sync Holdings'}
                 </button>
               </div>
-              <HoldingsTable holdings={holdings} analyzingSet={analyzingSet} onDelete={deleteHolding} onAnalyze={analyzeHolding} broker={broker} />
+              <HoldingsTable holdings={holdings} analyzingSet={analyzingSet} onDelete={deleteHolding} onAnalyze={analyzeHolding} broker={broker} leagues={leagueMarks} />
             </div>
+            <RealShares refreshKey={holdings.map(h => `${h.id}:${h.shares}:${h.buy_price}`).join()} onMarks={setLeagueMarks} />
             {holdings.length > 1 && <PLChart holdings={holdings} />}
             {badges.length > 0 && <BadgesDisplay badges={badges} />}
           </div>
