@@ -5,8 +5,11 @@
 const KEY = 'fennec-league-invite'
 const INVITE = /^\/app\/leagues\?join=[A-Z2-9]{10}$/
 
-export function keepLeagueInvite(next: string) {
-  try { if (INVITE.test(next)) localStorage.setItem(KEY, next) } catch { /* private browsing */ }
+/** Notes the invite if that's where they were heading. Returns whether it was one. */
+export function keepLeagueInvite(next: string): boolean {
+  if (!INVITE.test(next)) return false
+  try { localStorage.setItem(KEY, next) } catch { /* private browsing */ }
+  return true
 }
 export function takeLeagueInvite(): string | null {
   try {

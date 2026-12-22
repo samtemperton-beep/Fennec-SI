@@ -176,7 +176,7 @@ router.get('/:id', requireAuth, route('load the league', async req => {
   return {
     id: league.id, name: league.name, rules: league.rules, state: result?.final ? 'finished' : state, starts_on: league.starts_on, ends_on: league.ends_on,
     locks_at: new Date(lockTime(league.starts_on)).toISOString(), today: nzDate(),
-    me: req.user.id, is_owner: isOwner, owner_id: league.owner_id, max_people: MAX_MEMBERS,
+    me: req.user.id, unnamed: !profiles?.find((p: any) => p.id === req.user.id)?.username, is_owner: isOwner, owner_id: league.owner_id, max_people: MAX_MEMBERS,
     invite_code: started ? null : league.invite_code,
     people: ids.map(person),
     // Before the start only whether someone has picked is sent, never what.

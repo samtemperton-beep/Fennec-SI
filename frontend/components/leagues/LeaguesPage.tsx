@@ -10,7 +10,7 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd } from '@/components/deals/shared'
 import { CARD, TITLE, addDays, defaultStart, lengthOf, longDate, pct, place, rulesList, stateText, tone, type Market, type Rules, type State } from './shared'
 
-// Investing → Leagues: friends each pick a team of shares with the same pretend
+// Community → Leagues: friends each pick a team of shares with the same pretend
 // budget and see whose does best. This page lists yours, makes a new one and
 // opens a friend's invite (?join=CODE).
 

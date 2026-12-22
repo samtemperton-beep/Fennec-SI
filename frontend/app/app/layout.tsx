@@ -49,7 +49,6 @@ const SECTIONS = {
           { href: '/app/opportunities', label: 'Discover',       icon: IconBrain },
           { href: '/app/watchlist',     label: 'Watchlist',      icon: IconEye },
           { href: '/app/mirror-portfolios', label: 'Mirror portfolios', icon: IconCopy },
-          { href: '/app/leagues',       label: 'Leagues',        icon: IconTournament },
         ],
       },
       {
@@ -131,6 +130,7 @@ const SECTIONS = {
         label: 'Community',
         items: [
           { href: '/app/community',   label: 'Community',    icon: IconUsers },
+          { href: '/app/leagues',     label: 'Leagues',      icon: IconTournament },
           { href: '/app/leaderboard', label: 'Leaderboard',  icon: IconTrophy },
           { href: '/app/alerts',      label: 'Notifications', icon: IconBell },
         ],
@@ -155,7 +155,7 @@ function getActiveSection(pathname: string): SectionKey {
   if (pathname.startsWith('/app/finance/business')) return 'business'
   if (pathname.startsWith('/app/finance')) return 'finance'
   if (pathname.startsWith('/app/deals')) return 'deals'
-  if (pathname.startsWith('/app/community') || pathname.startsWith('/app/leaderboard') || pathname.startsWith('/app/alerts')) return 'community'
+  if (pathname.startsWith('/app/community') || pathname.startsWith('/app/leagues') || pathname.startsWith('/app/leaderboard') || pathname.startsWith('/app/alerts')) return 'community'
   if (pathname.startsWith('/app/settings') || pathname.startsWith('/app/admin')) return 'dashboard'
   return 'investing'
 }

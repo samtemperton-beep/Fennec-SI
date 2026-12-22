@@ -1,4 +1,4 @@
--- Leagues (Investing → Leagues): friends each pick a team of shares with the
+-- Leagues (Community → Leagues): friends each pick a team of shares with the
 -- same pretend budget and see whose does best. Pretend money only: nothing is
 -- bought, and Fennec never takes, holds or pays out money.
 --

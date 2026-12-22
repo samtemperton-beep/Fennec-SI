@@ -110,7 +110,9 @@ export async function tableFor(sb: SupabaseClient, l: LeagueRow, members: Member
   const unpriced = symbols.filter(s => !prices.has(s));
   const table = scoreLeague(l, entries, prices, now);
   const end = endTime(l.ends_on);
-  const final = now >= end && !unpriced.length && symbols.every(s => prices.get(s)!.fetchedAt >= end);
+  // Normally every last close has to be in. After three days, go with what there is:
+  // a share that's been delisted won't get any more prices.
+  const final = now >= end && (now >= end + 3 * 86_400_000 || symbols.every(s => (prices.get(s)?.fetchedAt ?? 0) >= end));
   if (final) {
     const { error } = await sb.from('leagues').update({ results: table, finished_at: new Date().toISOString() }).eq('id', l.id).is('results', null);
     if (error) throw error;

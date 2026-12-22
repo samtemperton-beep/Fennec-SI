@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { nzFundMatches } from './nzFunds';
+import { getCached, setCached } from './cache';
 
 // Daily closing prices for Leagues, with the moment each trading day opened and
 // closed. The game needs those: a swap goes through at the close of the next
@@ -65,6 +66,20 @@ export function toSessions(market: Market, timestamps: number[], closes: (number
 
 const cache = new Map<string, Listing>();
 
+// Finished closes are also kept in the database for the length of a league. If
+// a company is bought out or renamed the feed drops it, and a pick has to stay
+// at its last price rather than go back to what was paid for it.
+const savedKey = (symbol: string) => `league-prices:${symbol}`;
+const savedDay = new Map<string, string>();
+async function save(l: Listing) {
+  const done = l.sessions.filter(s => s.done).slice(-400);
+  const latest = done[done.length - 1]?.day;
+  if (!latest || !l.tradable || savedDay.get(l.symbol) === latest) return;
+  savedDay.set(l.symbol, latest);
+  try { await setCached(savedKey(l.symbol), { ...l, sessions: done }, 24 * 400); }
+  catch (e: any) { savedDay.delete(l.symbol); console.warn(`[leagues] couldn't keep prices for ${l.symbol}:`, e?.message ?? e); }
+}
+
 async function fetchListing(symbol: string): Promise<Listing | null> {
   const { data } = await axios.get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=${RANGE}`, { timeout: 15_000, headers: { 'User-Agent': 'Mozilla/5.0' } });
   const r = data?.chart?.result?.[0];
@@ -92,8 +107,12 @@ export async function loadListings(symbols: string[]): Promise<Map<string, Listi
     for (let s = todo.shift(); s; s = todo.shift()) {
       let hit = cache.get(s);
       if (!hit || Date.now() - hit.fetchedAt > FRESH_MS) {
-        try { const got = await fetchListing(s); if (got) { cache.set(s, got); hit = got; } }
+        try { const got = await fetchListing(s); if (got?.sessions.length) { cache.set(s, got); hit = got; await save(got); } }
         catch (e: any) { if (e?.response?.status !== 404) console.warn(`[leagues] no prices for ${s}:`, e?.message ?? e); }
+      }
+      if (!hit) {
+        const kept = await getCached(savedKey(s)).catch(() => null) as Listing | null;
+        if (kept?.sessions?.length) { cache.set(s, kept); hit = kept; }
       }
       if (hit) out.set(s, hit);
     }

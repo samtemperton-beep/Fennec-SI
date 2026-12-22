@@ -23,7 +23,7 @@ interface Standing { user_id: string; value: number; gain_pct: number; rank: num
 interface Table { as_of: string; pot: number; standings: Standing[]; weeks: { week: number; from: string; to: string; winners: string[]; gain_pct: number }[]; series: { user_id: string; points: { date: string; value: number }[] }[] }
 interface League {
   id: string; name: string; rules: Rules; state: State; starts_on: string; ends_on: string; locks_at: string; today: string
-  me: string; is_owner: boolean; owner_id: string | null; max_people: number; invite_code: string | null
+  me: string; unnamed: boolean; is_owner: boolean; owner_id: string | null; max_people: number; invite_code: string | null
   people: Person[]; members: { user_id: string; picked: boolean }[]; my_picks: Holding[]
   swaps: { user_id: string; sold: string; bought: string; made_at: string }[]; swaps_left: number; swaps_renew_on: string; swap_weeks: number
   table: Table | null; unpriced: string[]
@@ -59,6 +59,7 @@ export function LeaguePage({ id }: { id: string }) {
         <h1 style={{ ...TITLE, marginTop: 8 }}><IconTournament size={22} /> {l.name}</h1>
         <p style={{ ...SUB, fontSize: 13, marginTop: 4 }}>{stateText[l.state]} · {longDate(l.starts_on)} to {longDate(l.ends_on)}</p>
         <RuleChips rules={l.rules} swapWeeks={l.swap_weeks} />
+        {l.unnamed && <p style={{ ...SUB, marginTop: 10 }}>The others see you as “Fennec member”. <Link href="/app/settings" style={{ color: 'var(--primary)', fontWeight: 600 }}>Add a username</Link> so they know who you are.</p>}
       </div>
 
       {before ? <Before l={l} reload={load} /> : <Playing l={l} reload={load} />}
@@ -220,6 +221,7 @@ function Playing({ l, reload }: { l: League; reload: () => void }) {
   const chosen = new Set([...(mine ? [l.me] : []), ...t.standings.map(s => s.user_id)].filter((x, i, a) => a.indexOf(x) === i).slice(0, COLORS.length))
   const series = t.series.filter(s => chosen.has(s.user_id)).map((s, i) => ({ id: s.user_id, name: label(s.user_id), color: COLORS[i], points: s.points.map(p => ({ date: p.date, delta: Math.round((p.value - l.rules.budget) * 100) / 100 })) }))
   const lastWeek = t.weeks[t.weeks.length - 1]
+  const today = (id: string) => { const p = t.series.find(s => s.user_id === id)?.points ?? []; return l.state === 'live' && p.length > 1 ? (p[p.length - 1].value / p[p.length - 2].value - 1) * 100 : null }
   const starting = t.standings.length > 0 && t.standings.every(s => s.positions.every(p => p.waiting))
 
   async function rematch() {
@@ -265,7 +267,7 @@ function Playing({ l, reload }: { l: League; reload: () => void }) {
                 </span>
                 <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                   <span style={{ fontWeight: 800, fontSize: 15, color: tone(s.gain_pct), display: 'block' }}>{pct(s.gain_pct)}</span>
-                  <span style={SUB}>{nzd(s.value)}</span>
+                  <span style={SUB}>{nzd(s.value)}{today(s.user_id) != null && ` · today ${pct(today(s.user_id)!)}`}</span>
                 </span>
                 <IconChevronDown size={16} style={{ color: 'var(--text2)', flexShrink: 0, transform: shown ? 'rotate(180deg)' : undefined }} />
               </button>
@@ -340,6 +342,7 @@ function SwapForm({ l, positions, onDone, onCancel }: { l: League; positions: Po
         ? <p style={{ fontSize: 13 }}><span style={LABEL}>Swap in</span> <b>{bought}</b> <button style={{ ...BTN, marginLeft: 8 }} onClick={() => setBought('')}>Choose another</button></p>
         : <SharePicker single chosen={have} room={1} allow={s => l.rules.markets.includes(marketOf(s))} onAdd={setBought} />}
       {sold && bought && <p style={{ ...SUB, marginTop: 10 }}>All the money you have in {sold} moves to {bought} at the close of the next trading day that opens from now. Everyone will see it, and it can’t be undone.</p>}
+      {l.today >= addDays(l.ends_on, -4) && <p style={{ ...SUB, marginTop: 6, fontWeight: 700, color: 'var(--text)' }}>The league ends on {longDate(l.ends_on)}, so a swap made now might not go through in time.</p>}
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         <button disabled={busy || !sold || !bought} onClick={go} style={{ ...PRIMARY, opacity: busy || !sold || !bought ? 0.5 : 1 }}>Make the swap</button>
         <button style={BTN} onClick={onCancel}>Cancel</button>

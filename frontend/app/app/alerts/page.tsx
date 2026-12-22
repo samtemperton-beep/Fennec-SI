@@ -90,12 +90,12 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   savings_review: { icon: IconGift,               color: '#2c6e6a', group: 'money' },
   mirror_lead:    { icon: IconCopy,               color: '#5b7cf0', group: 'money' },
   mirror_week:    { icon: IconCopy,               color: '#2c6e6a', group: 'money' },
-  league_joined: { icon: IconTournament, color: '#2c6e6a', group: 'investing' },
-  league_pick: { icon: IconTournament, color: '#f59e0b', group: 'investing' },
-  league_start: { icon: IconTournament, color: '#2c6e6a', group: 'investing' },
-  league_passed: { icon: IconTournament, color: '#5b7cf0', group: 'investing' },
-  league_week: { icon: IconTournament, color: '#a855f7', group: 'investing' },
-  league_final: { icon: IconTournament, color: '#f59e0b', group: 'investing' },
+  league_joined: { icon: IconTournament, color: '#2c6e6a', group: 'community' },
+  league_pick: { icon: IconTournament, color: '#f59e0b', group: 'community' },
+  league_start: { icon: IconTournament, color: '#2c6e6a', group: 'community' },
+  league_passed: { icon: IconTournament, color: '#5b7cf0', group: 'community' },
+  league_week: { icon: IconTournament, color: '#a855f7', group: 'community' },
+  league_final: { icon: IconTournament, color: '#f59e0b', group: 'community' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
 const MUTABLE = new Set(['stop_loss', 'take_profit', 'watchlist_signal', 'earnings_reminder'])
@@ -580,7 +580,6 @@ export default function NotificationsPage() {
             <Row k="portfolio_sell_alerts" label="Big moves in your holdings" desc="When a holding is down or up by the percentages below, from your buy price" />
             <Row k="watchlist_buy_alerts" label="Watchlist BUY ratings" desc="When Fennec's AI analysis rates a watched share BUY" />
             <Row k="watchlist_sell_alerts" label="Watchlist SELL ratings" desc="When Fennec's AI analysis rates a watched share SELL" />
-            <Row k="league_alerts" label="Leagues" desc="Friends joining, a reminder to pick your team, when someone passes you, manager of the week and the final result" />
             <Row k="earnings_alerts" label="Earnings dates" desc="The day before a company you hold or watch reports results" />
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               {([
@@ -634,6 +633,7 @@ export default function NotificationsPage() {
 
           <Section icon={IconUsers} color="#a855f7" title="Community">
             <Row k="community_alerts" label="Replies to your posts" desc="When someone replies to something you posted" />
+            <Row k="league_alerts" label="Leagues" desc="Friends joining, a reminder to pick your team, when someone passes you, manager of the week and the final result" />
           </Section>
         </div>
       )}

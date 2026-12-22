@@ -27,6 +27,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState<'google' | 'password' | 'magic' | 'totp' | null>(null)
   const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState('')
+  const [invited, setInvited] = useState(false) // came from a friend's league link
   const [mode, setMode] = useState<Mode>('signin')
   const [sent, setSent] = useState<Sent>('magic')
   const [confirmPw, setConfirmPw] = useState('')
@@ -156,7 +157,7 @@ export default function LoginPage() {
   // Already signed in (e.g. back from Google) but 2FA not done yet: go straight
   // to the code step. proxy.ts sends people here for exactly this.
   useEffect(() => {
-    keepLeagueInvite(nextPath()) // signing up loses the page they came for
+    setInvited(keepLeagueInvite(nextPath())) // signing up loses the page they came for
     supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(async ({ data }) => {
       if (data?.nextLevel !== 'aal2' || data.currentLevel === 'aal2') return
       const { data: factors } = await supabase.auth.mfa.listFactors()
@@ -401,6 +402,11 @@ export default function LoginPage() {
               <h2 style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: 24, marginBottom: 6, textAlign: 'center' }}>
                 {mode === 'signup' ? 'Create your account' : mode === 'forgot' ? 'Reset your password' : mode === 'newpw' ? 'Choose a new password' : 'Welcome back'}
               </h2>
+              {invited && (mode === 'signin' || mode === 'signup') && (
+                <p style={{ background: 'var(--surface2)', border: '1px solid var(--border)', color: 'var(--text)', fontSize: 13, lineHeight: 1.5, borderRadius: 10, padding: '10px 12px', marginBottom: 14, textAlign: 'center' }}>
+                  A friend has invited you to a share-picking league, played with pretend money. {mode === 'signup' ? 'Create your account' : 'Sign in'} to see it{mode === 'signin' ? <>, or <button type="button" onClick={() => setMode('signup')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>create a free account</button></> : null}.
+                </p>
+              )}
               {authProblem && (mode === 'signin' || mode === 'signup') && (
                 <div role="alert" style={{ background: 'rgba(239,68,68,.08)', border: '1px solid rgba(239,68,68,.3)', color: 'var(--text)', fontSize: 13, lineHeight: 1.5, borderRadius: 10, padding: '10px 12px', marginBottom: 14 }}>
                   {authProblem.message}
