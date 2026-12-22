@@ -145,7 +145,7 @@ export function MirrorChart({ series, baseline = 'You', label = 'How far ahead o
               <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{full(s.points[hover].delta)}</span>
             </div>
           ))}
-          <div style={{ color: 'var(--text2)', marginTop: 4 }}>compared with you</div>
+          <div style={{ color: 'var(--text2)', marginTop: 4 }}>compared with {baseline === 'You' ? 'you' : baseline.toLowerCase()}</div>
         </div>
       )}
     </div>

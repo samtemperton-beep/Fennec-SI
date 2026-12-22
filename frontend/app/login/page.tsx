@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import { safeNext } from '@/lib/safeNext'
+import { keepLeagueInvite } from '@/lib/leagueInvite'
 import { checkEmail } from '@/lib/emailCheck'
 import { checkPassword, PASSWORD_MIN } from '@/lib/password'
 import { readAuthProblem, type AuthProblem } from '@/lib/authError'
@@ -155,6 +156,7 @@ export default function LoginPage() {
   // Already signed in (e.g. back from Google) but 2FA not done yet: go straight
   // to the code step. proxy.ts sends people here for exactly this.
   useEffect(() => {
+    keepLeagueInvite(nextPath()) // signing up loses the page they came for
     supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(async ({ data }) => {
       if (data?.nextLevel !== 'aal2' || data.currentLevel === 'aal2') return
       const { data: factors } = await supabase.auth.mfa.listFactors()

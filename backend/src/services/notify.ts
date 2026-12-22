@@ -4,6 +4,7 @@ import ws from 'ws';
 import { escapeHtml } from './adminEmail';
 import { notifyBuddies, refreshFor } from './rewards';
 import { checkMirrors, usersWithMirrors, checkPortfolios, usersWithPortfolios } from './mirrorAlerts';
+import { checkLeagues } from './leagues';
 
 // One place that writes notifications and emails them (notifications_migration.sql).
 //
@@ -36,6 +37,7 @@ export interface NotifyPrefs {
   insurance_alerts: boolean
   deal_alerts: boolean; competition_alerts: boolean
   mirror_alerts: boolean
+  league_alerts: boolean
   muted_tickers: string[]
   email_mode: EmailMode; weekly_summary: boolean
   digest_sent_on?: string | null; weekly_sent_on?: string | null
@@ -52,6 +54,7 @@ export const DEFAULT_PREFS: NotifyPrefs = {
   insurance_alerts: true,
   deal_alerts: true, competition_alerts: true,
   mirror_alerts: true,
+  league_alerts: true,
   muted_tickers: [],
   email_mode: 'off', weekly_summary: false,
 };
@@ -442,6 +445,9 @@ export async function notificationTick() {
           try { made += await checkPortfolios(supabase, id, now.date, now.weekday === 'Mon', (u, n) => notify(u, n)); }
           catch (e: any) { console.error(`[notify] mirror portfolios ${id.slice(0, 8)} failed: ${e?.message ?? e}`); }
         }
+        // Leagues: starts, results, who's passed whom and the manager of the week.
+        try { made += await checkLeagues(supabase, now.date, id => pOf(id).league_alerts, (u, n) => notify(u, n)); }
+        catch (e: any) { console.error(`[notify] leagues failed: ${e?.message ?? e}`); }
       }
       if (made) console.log(`[notify] ${made} money notification(s)`);
     }

@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { takeLeagueInvite } from '@/lib/leagueInvite'
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { AkahuGuide, AkahuBeforeYouStart } from '@/components/onboarding/AkahuGuide'
@@ -201,7 +202,8 @@ export default function OnboardingPage() {
       }
       // Trigger Akahu sync if connected
       if (akahuConnected) api.syncAkahu().catch(() => {})
-      router.push('/app/dashboard')
+      // Came from a friend's league invite: go back to it.
+      router.push(takeLeagueInvite() ?? '/app/dashboard')
     } catch (e: any) {
       toast.error(e.message)
       setSaving(false)

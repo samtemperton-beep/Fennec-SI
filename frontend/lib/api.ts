@@ -350,6 +350,24 @@ export const api = {
     apiFetch(`/api/mirrors/portfolios/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(p) }),
   removeMirrorPortfolio: (id: string): Promise<unknown> =>
     apiFetch(`/api/mirrors/portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  leagues: (): Promise<unknown> => apiFetch('/api/leagues'),
+  league: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}`),
+  addLeague: (l: { name: string; rules: unknown; starts_on: string }): Promise<{ id: string }> =>
+    apiFetch('/api/leagues', { method: 'POST', body: JSON.stringify(l) }),
+  updateLeague: (id: string, l: { name?: string; starts_on?: string }): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(l) }),
+  removeLeague: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  leagueInvite: (code: string): Promise<unknown> => apiFetch(`/api/leagues/invite/${encodeURIComponent(code)}`),
+  joinLeague: (code: string): Promise<{ id: string }> => apiFetch(`/api/leagues/invite/${encodeURIComponent(code)}/join`, { method: 'POST' }),
+  saveLeagueTeam: (id: string, picks: { symbol: string; weight: number }[]): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/team`, { method: 'PUT', body: JSON.stringify({ picks }) }),
+  leagueSwap: (id: string, sold: string, bought: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/swaps`, { method: 'POST', body: JSON.stringify({ sold, bought }) }),
+  leaveLeague: (id: string): Promise<unknown> => apiFetch(`/api/leagues/${encodeURIComponent(id)}/leave`, { method: 'POST' }),
+  removeLeagueMember: (id: string, userId: string): Promise<unknown> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+  rematchLeague: (id: string, starts_on: string): Promise<{ id: string }> =>
+    apiFetch(`/api/leagues/${encodeURIComponent(id)}/rematch`, { method: 'POST', body: JSON.stringify({ starts_on }) }),
   removeMirror: (id: string): Promise<unknown> =>
     apiFetch(`/api/mirrors/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   communityDeals: (): Promise<unknown> =>

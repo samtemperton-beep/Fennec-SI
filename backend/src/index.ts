@@ -29,6 +29,7 @@ import privateRouter, { encryptLegacyOnStartup } from './routes/private';
 import dealsRouter from './routes/deals';
 import addressRouter from './routes/address';
 import mirrorsRouter from './routes/mirrors';
+import leaguesRouter from './routes/leagues';
 import { startDealJobs } from './services/deals';
 
 dotenv.config();
@@ -80,6 +81,7 @@ app.use('/api/private', privateRouter);
 app.use('/api/deals', dealsRouter);
 app.use('/api/address', addressRouter);
 app.use('/api/mirrors', mirrorsRouter);
+app.use('/api/leagues', leaguesRouter);
 // Public: the FAQ page reads the same list the Fennec chat knows.
 app.get('/api/faq', (_req, res) => res.json(FAQ));
 

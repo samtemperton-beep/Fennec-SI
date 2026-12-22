@@ -15,7 +15,7 @@ import {
   IconArrowDown, IconArrowUp, IconEye, IconMail,
   IconReceipt, IconChartPie, IconTarget, IconFileInvoice, IconPlugConnectedX, IconMessageCircle, IconCalendarEvent,
   IconWallet, IconBuildingStore, IconUsers, IconChartLine, IconMedal, IconHandStop, IconHeartHandshake, IconBuildingCommunity, IconShieldCheck, IconBellOff,
-  IconTag, IconGift, IconCopy,
+  IconTag, IconGift, IconTournament, IconCopy,
 } from '@tabler/icons-react'
 import { toast } from 'sonner'
 
@@ -46,6 +46,7 @@ interface Prefs {
   deal_alerts: boolean
   competition_alerts: boolean
   mirror_alerts: boolean
+  league_alerts: boolean
   muted_tickers: string[]
   email_mode: EmailMode
   weekly_summary: boolean
@@ -89,6 +90,12 @@ const NOTIF: Record<string, { icon: typeof IconBell; color: string; group: Group
   savings_review: { icon: IconGift,               color: '#2c6e6a', group: 'money' },
   mirror_lead:    { icon: IconCopy,               color: '#5b7cf0', group: 'money' },
   mirror_week:    { icon: IconCopy,               color: '#2c6e6a', group: 'money' },
+  league_joined: { icon: IconTournament, color: '#2c6e6a', group: 'investing' },
+  league_pick: { icon: IconTournament, color: '#f59e0b', group: 'investing' },
+  league_start: { icon: IconTournament, color: '#2c6e6a', group: 'investing' },
+  league_passed: { icon: IconTournament, color: '#5b7cf0', group: 'investing' },
+  league_week: { icon: IconTournament, color: '#a855f7', group: 'investing' },
+  league_final: { icon: IconTournament, color: '#f59e0b', group: 'investing' },
 }
 // Stock alerts that can be muted per share (price alerts are set by hand, so they stay).
 const MUTABLE = new Set(['stop_loss', 'take_profit', 'watchlist_signal', 'earnings_reminder'])
@@ -183,7 +190,7 @@ export default function NotificationsPage() {
     stop_loss_pct: 10, take_profit_pct: 20,
     portfolio_sell_alerts: true, watchlist_buy_alerts: true, watchlist_sell_alerts: true, price_alerts: true, earnings_alerts: true,
     bill_alerts: true, budget_alerts: true, goal_alerts: true, invoice_alerts: true, sync_alerts: true, community_alerts: true,
-    reward_alerts: true, pledge_alerts: true, buddy_alerts: true, rental_alerts: true, insurance_alerts: true, deal_alerts: true, competition_alerts: true, mirror_alerts: true,
+    reward_alerts: true, pledge_alerts: true, buddy_alerts: true, rental_alerts: true, insurance_alerts: true, deal_alerts: true, competition_alerts: true, mirror_alerts: true, league_alerts: true,
     muted_tickers: [], email_mode: 'off', weekly_summary: false,
   })
   // Shares held or watched, for Quiet shares.
@@ -573,6 +580,7 @@ export default function NotificationsPage() {
             <Row k="portfolio_sell_alerts" label="Big moves in your holdings" desc="When a holding is down or up by the percentages below, from your buy price" />
             <Row k="watchlist_buy_alerts" label="Watchlist BUY ratings" desc="When Fennec's AI analysis rates a watched share BUY" />
             <Row k="watchlist_sell_alerts" label="Watchlist SELL ratings" desc="When Fennec's AI analysis rates a watched share SELL" />
+            <Row k="league_alerts" label="Leagues" desc="Friends joining, a reminder to pick your team, when someone passes you, manager of the week and the final result" />
             <Row k="earnings_alerts" label="Earnings dates" desc="The day before a company you hold or watch reports results" />
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               {([

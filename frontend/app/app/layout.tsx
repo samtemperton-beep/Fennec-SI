@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup, IconCopy } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup, IconCopy, IconTournament } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -49,6 +49,7 @@ const SECTIONS = {
           { href: '/app/opportunities', label: 'Discover',       icon: IconBrain },
           { href: '/app/watchlist',     label: 'Watchlist',      icon: IconEye },
           { href: '/app/mirror-portfolios', label: 'Mirror portfolios', icon: IconCopy },
+          { href: '/app/leagues',       label: 'Leagues',        icon: IconTournament },
         ],
       },
       {
@@ -143,8 +144,8 @@ type SectionKey = keyof typeof SECTIONS
 // Pages that only show market data (share prices, estimates, picks, news) or
 // public posts, never the person's own money. The eye's "hide amounts" leaves
 // these alone, so a share price isn't dots. They use the person's tickers only
-// to label things. Pages with any of their own figures stay off this list.
-const MARKET_DATA_PAGES = ['/app/top10', '/app/opportunities', '/app/watchlist', '/app/news', '/app/newsletters', '/app/ipo', '/app/community', '/app/leaderboard']
+// to label things, and Leagues is all pretend money. Pages with any of their own figures stay off this list.
+const MARKET_DATA_PAGES = ['/app/top10', '/app/opportunities', '/app/watchlist', '/app/news', '/app/newsletters', '/app/ipo', '/app/community', '/app/leaderboard', '/app/leagues']
 function showsMarketDataOnly(pathname: string): boolean {
   return MARKET_DATA_PAGES.some(p => pathname === p || pathname.startsWith(p + '/'))
 }
