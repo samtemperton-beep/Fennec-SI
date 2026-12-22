@@ -39,13 +39,12 @@ export function RealShares({ leagueId, teamGain = null, refreshKey, onMarks }: {
   }, () => setFailed(true))
   useEffect(() => { load() }, [leagueId, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // An extra on both pages, so it stays out of the way if it can't load.
-  if (!d) return failed && leagueId ? <div style={CARD}><p style={H2}>Your real shares</p><p style={{ ...SUB, marginTop: 4 }}>Couldn’t load these just now. <button style={BTN} onClick={load}>Try again</button></p></div> : null
+  const title = leagueId ? 'Your real shares' : 'League investments'
+  if (!d) return failed ? <div style={CARD}><p style={H2}>{title}</p><p style={{ ...SUB, marginTop: 4 }}>Couldn’t load these just now. <button style={BTN} onClick={load}>Try again</button></p></div> : null
   const leagues = leagueId ? d.leagues.filter(l => l.id === leagueId) : d.leagues
-  if (!leagues.length) return null
+  if (leagueId && !leagues.length) return null
   const open = leagueId ? leagues : leagues.filter(l => !l.finished)
   const marks = d.marks.filter(m => leagues.some(l => l.id === m.league_id))
-  if (!leagueId && !marks.length && !open.length) return null
 
   const isMarked = (league: string, symbol: string) => marks.some(m => m.league_id === league && m.symbol === symbol)
   const free = (league: string) => d.holdings.filter(h => !isMarked(league, h.symbol))
@@ -68,13 +67,22 @@ export function RealShares({ leagueId, teamGain = null, refreshKey, onMarks }: {
     <div style={CARD}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 260px' }}>
-          <p style={{ ...H2, display: 'flex', alignItems: 'center', gap: 6 }}><IconTournament size={17} /> {leagueId ? 'Your real shares' : 'League investments'}</p>
+          <p style={{ ...H2, display: 'flex', alignItems: 'center', gap: 6 }}><IconTournament size={17} /> {title}</p>
           <p style={{ ...SUB, marginTop: 2 }}><IconEyeOff size={12} style={{ verticalAlign: '-2px' }} /> Only you can see this. Mark shares you own to follow them alongside {leagueId ? 'this league' : 'a league'}. It doesn’t change your score.</p>
         </div>
-        {canAdd && !form && <button style={BTN} onClick={start}><IconPlus size={13} /> Mark shares</button>}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {!leagueId && open.length > 0 && <Link href="/app/leagues" style={{ ...BTN, textDecoration: 'none' }}>Go to Leagues</Link>}
+          {canAdd && !form && <button style={BTN} onClick={start}><IconPlus size={13} /> Mark shares</button>}
+        </div>
       </div>
 
-      {!d.holdings.length && !marks.length && <p style={{ ...SUB, marginTop: 10 }}>There’s nothing in your portfolio yet. <Link href="/app/portfolio" style={{ color: 'var(--primary)', fontWeight: 600 }}>Go to Portfolio</Link></p>}
+      {!open.length && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+          <p style={{ fontSize: 13 }}>{leagues.length ? 'All your leagues have finished.' : 'You’re not in a league yet.'} Make one or join a friend’s, then come back to mark your shares.</p>
+          <Link href="/app/leagues" style={{ ...PRIMARY, textDecoration: 'none' }}>Go to Leagues</Link>
+        </div>
+      )}
+      {open.length > 0 && !d.holdings.length && !marks.length && <p style={{ ...SUB, marginTop: 10 }}>There’s nothing in your portfolio yet. <Link href="/app/portfolio" style={{ color: 'var(--primary)', fontWeight: 600 }}>Go to Portfolio</Link></p>}
 
       {matches.length > 0 && !form && (
         <div style={{ marginTop: 12 }}>
