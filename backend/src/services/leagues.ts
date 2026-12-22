@@ -3,7 +3,7 @@ import { loadListings, marketOf } from './leaguePrices';
 import { toSymbol } from './mirrorPortfolios';
 import { nzDate } from './snapshots';
 import { type LeagueRules } from './leagueRules';
-import { scoreLeague, lockTime, endTime, swapPeriod, addDays, type Pick, type Prices, type Swap, type Table } from './leagueEngine';
+import { scoreLeague, lockTime, endTime, swapPeriod, addDays, dayDiff, type Pick, type Prices, type Swap, type Table } from './leagueEngine';
 
 // Leagues: reading them, checking teams, finishing them and telling people
 // what's happened. The rules of the game are in leagueEngine.ts.
@@ -183,14 +183,16 @@ export async function checkLeagues(sb: SupabaseClient, today: string, wants: (id
         await tell(m.user_id, 'start', 'league_start', `“${l.name}” has started`, `${inTable.length} teams are locked in and everyone's picks are showing. It runs to ${niceDate(l.ends_on)}.`);
 
       // Who passed whom, on finished days so a wobble during the day doesn't count.
+      // Once a week each at most: in a close race the lead can change every day.
+      const wk = Math.floor(dayDiff(l.starts_on, today) / 7);
       for (const s of table.settled) {
         const me = inTable.find(m => m.user_id === s.user_id);
         if (!me) continue;
         if (me.last_rank != null && s.rank > me.last_rank) {
           const passed = table.settled.filter(o => o.rank < s.rank && (inTable.find(m => m.user_id === o.user_id)?.last_rank ?? 0) >= me.last_rank!);
-          if (passed.length) await tell(s.user_id, `passed-${today}`, 'league_passed', `${list(passed.map(o => name(o.user_id)))} passed you in “${l.name}”`, `You're now ${placeName(s.rank)} of ${table.settled.length}.`);
+          if (passed.length) await tell(s.user_id, `passed-${wk}`, 'league_passed', `${list(passed.map(o => name(o.user_id)))} passed you in “${l.name}”`, `You're now ${placeName(s.rank)} of ${table.settled.length}.`);
         } else if (me.last_rank != null && s.rank === 1 && me.last_rank > 1) {
-          await tell(s.user_id, `passed-${today}`, 'league_passed', `You're leading “${l.name}”`, `You've moved up from ${placeName(me.last_rank)}.`);
+          await tell(s.user_id, `lead-${wk}`, 'league_passed', `You're leading “${l.name}”`, `You've moved up from ${placeName(me.last_rank)}.`);
         }
         if (me.last_rank !== s.rank) await sb.from('league_members').update({ last_rank: s.rank }).eq('league_id', l.id).eq('user_id', s.user_id);
       }

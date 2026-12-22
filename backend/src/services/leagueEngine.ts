@@ -62,9 +62,14 @@ export class Team {
     return leg.dollars * this.priceAt(leg, at, live) / leg.buy.close;
   }
   private priceAt(leg: Leg, at: number, live: boolean): number {
+    // The last trading day by then, found by halving (days are oldest first, and only the latest can be unfinished).
     const sessions = this.prices.get(leg.symbol)?.sessions ?? [];
-    for (let i = sessions.length - 1; i >= 0; i--) if (live ? sessions[i].opensAt <= at : sessions[i].done && sessions[i].closesAt <= at) return sessions[i].close;
-    return leg.buy!.close;
+    let lo = 0, hi = sessions.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1, s = sessions[mid];
+      if (live ? s.opensAt <= at : s.done && s.closesAt <= at) lo = mid + 1; else hi = mid;
+    }
+    return lo ? sessions[lo - 1].close : leg.buy!.close;
   }
 
   /** The picks now, including swaps that haven't gone through yet. */

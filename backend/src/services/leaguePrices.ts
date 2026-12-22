@@ -29,8 +29,16 @@ export function localDay(ms: number, tz: string): string {
   if (!dayFormat.has(tz)) dayFormat.set(tz, new Intl.DateTimeFormat('en-CA', { timeZone: tz }));
   return dayFormat.get(tz)!.format(new Date(ms));
 }
+// Working out a time zone is slow and the answer never changes, so each is kept (a few thousand at most).
+const instants = new Map<string, number>();
 /** The moment it's `time` on `day` in a time zone, allowing for daylight saving. */
 export function instant(day: string, time: string, tz: string): number {
+  const key = `${day}|${time}|${tz}`;
+  let at = instants.get(key);
+  if (at == null) { at = workOutInstant(day, time, tz); if (instants.size > 20_000) instants.clear(); instants.set(key, at); }
+  return at;
+}
+function workOutInstant(day: string, time: string, tz: string): number {
   if (!partsFormat.has(tz)) partsFormat.set(tz, new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
   const want = Date.parse(`${day}T${time}:00Z`);
   let guess = want;
