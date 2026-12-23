@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup, IconCopy, IconTournament } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup, IconCopy, IconTournament, IconUmbrella } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -25,7 +25,8 @@ import { usePlan, PlanFeature } from '@/lib/plan'
 // ── Section definitions ───────────────────────────────────────────────────────
 
 // `also`: other pages under the same menu item (they switch with SubTabs at the top).
-type NavItem = { href: string; label: string; icon: typeof IconChartBar; also?: string[] }
+// `outside`: not a page of the app (it has no menu), so it's a plain link and swiping skips it.
+type NavItem = { href: string; label: string; icon: typeof IconChartBar; also?: string[]; outside?: boolean }
 type NavGroup = { label: string; items: NavItem[] }
 type Section = { label: string; icon: typeof IconChartBar; defaultHref: string; groups: NavGroup[] }
 
@@ -131,6 +132,7 @@ const SECTIONS = {
         items: [
           { href: '/app/community',   label: 'Community',    icon: IconUsers },
           { href: '/app/leagues',     label: 'Leagues',      icon: IconTournament },
+          { href: '/play',            label: 'Rainy Day game', icon: IconUmbrella, outside: true },
           { href: '/app/leaderboard', label: 'Leaderboard',  icon: IconTrophy },
           { href: '/app/alerts',      label: 'Notifications', icon: IconBell },
         ],
@@ -225,7 +227,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const section: Section = SECTIONS[activeSection]
   const sectionItems = section.groups.flatMap(g => g.items)
   const activeHref = getActiveHref(sectionItems, pathname)
-  const activeIndex = sectionItems.findIndex(i => i.href === activeHref)
+  const swipeItems = sectionItems.filter(i => !i.outside)
+  const activeIndex = swipeItems.findIndex(i => i.href === activeHref)
 
   useEffect(() => {
     const saved = (typeof window !== 'undefined' && localStorage.getItem('theme')) || 'light'
@@ -306,7 +309,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   // ── Swipe between pages within the current section ──
   function onTouchStart(e: React.TouchEvent<HTMLDivElement>) {
-    if (e.touches.length !== 1 || sectionItems.length < 2 || swipeBlocked(e.target, e.currentTarget)) {
+    if (e.touches.length !== 1 || swipeItems.length < 2 || swipeBlocked(e.target, e.currentTarget)) {
       touchRef.current = null
       return
     }
@@ -322,7 +325,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (Date.now() - start.t > 700 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return
     if (window.getSelection()?.toString()) return
     const nextIndex = dx < 0 ? activeIndex + 1 : activeIndex - 1
-    const next = sectionItems[nextIndex]
+    const next = swipeItems[nextIndex]
     if (!next) return
     setSlideDir(dx < 0 ? 'left' : 'right')
     router.push(next.href)
@@ -471,6 +474,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 {gi > 0 && <span className="topnav-subnav-divider" aria-hidden />}
                 {group.items.map(n => {
                   const isActive = n.href === activeHref
+                  if (n.outside) return (
+                    <a key={n.href} href={n.href} className="topnav-pill">
+                      <n.icon size={14} />
+                      {n.label}
+                    </a>
+                  )
                   return (
                     <Link key={n.href} href={n.href} data-active={isActive} className={`topnav-pill ${isActive ? 'active' : ''}`}>
                       <n.icon size={14} />

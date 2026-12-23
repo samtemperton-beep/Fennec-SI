@@ -108,6 +108,7 @@ export default function LandingPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
           <a href="#features" className="landing-nav-extra" style={{ color: 'var(--text2)', fontFamily: 'Syne, sans-serif', fontSize: 14, textDecoration: 'none' }}>Features</a>
           <a href="#pricing" className="landing-nav-extra" style={{ color: 'var(--text2)', fontFamily: 'Syne, sans-serif', fontSize: 14, textDecoration: 'none' }}>Pricing</a>
+          <a href="/play" className="landing-nav-extra" style={{ color: 'var(--text2)', fontFamily: 'Syne, sans-serif', fontSize: 14, textDecoration: 'none' }}>Play</a>
           <Link href="/app/community" className="landing-nav-extra" style={{ color: 'var(--text2)', fontFamily: 'Syne, sans-serif', fontSize: 14, textDecoration: 'none' }}>Community</Link>
           <Link href="/login" style={{ color: 'var(--text2)', fontFamily: 'Syne, sans-serif', fontSize: 14, textDecoration: 'none' }}>Sign in</Link>
           <Link href="/login?mode=signup" className="landing-nav-cta" style={{ background: 'var(--primary)', color: 'white', padding: '8px 18px', borderRadius: 8, fontFamily: 'Syne, sans-serif', fontWeight: 600, fontSize: 14, textDecoration: 'none' }}>
@@ -171,6 +172,21 @@ export default function LandingPage() {
           ))}
         </div>
         <p style={{ textAlign: 'center', color: 'var(--text3)', fontSize: 12, marginTop: 10 }}>Example figures, to show what your dashboard looks like.</p>
+      </section>
+
+      {/* ── Rainy Day game ── a plain link: /play is a static file, not a Next page */}
+      <section style={{ maxWidth: 860, margin: '0 auto', padding: '0 32px 64px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 24 }}>
+          <div style={{ flex: '1 1 300px' }}>
+            <h2 style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: 20, marginBottom: 6 }}>☔ Play Rainy Day, our free money game</h2>
+            <p style={{ color: 'var(--text2)', fontSize: 14, lineHeight: 1.6 }}>
+              Run a household or a small business, then see if you can get through a crisis you can&apos;t predict. No account needed. It&apos;s a game, not financial advice.
+            </p>
+          </div>
+          <a href="/play" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--primary)', color: 'white', padding: '12px 22px', borderRadius: 10, fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: 15, textDecoration: 'none' }}>
+            Play now <IconArrowRight size={16} />
+          </a>
+        </div>
       </section>
 
       {/* ── Community feed ── */}
@@ -291,6 +307,7 @@ export default function LandingPage() {
           </div>
           <p style={{ color: 'var(--text2)', fontSize: 12 }}>© 2026 Fennec. Not financial advice.</p>
           <div style={{ display: 'flex', gap: 20 }}>
+            <a href="/play" style={{ color: 'var(--text2)', fontSize: 12, fontFamily: 'Syne, sans-serif', textDecoration: 'none' }}>Rainy Day game</a>
             {[['FAQ', '/faq'], ['Privacy', '/privacy'], ['Terms', '/terms']].map(([l, href]) => (
               <Link key={l} href={href} style={{ color: 'var(--text2)', fontSize: 12, fontFamily: 'Syne, sans-serif', textDecoration: 'none' }}>{l}</Link>
             ))}
