@@ -4,14 +4,15 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { IconShoppingCart, IconGasStation, IconShirt, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight, IconCalendarStats, IconSparkles, IconCopy } from '@tabler/icons-react'
+import { IconShoppingCart, IconGasStation, IconShoppingBag, IconCards, IconGift, IconPigMoney, IconBulb, IconChevronRight, IconCalendarStats, IconSparkles, IconCopy, IconTag } from '@tabler/icons-react'
 import { api } from '@/lib/api'
 import { createClient } from '@/lib/supabase'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useDealSpend } from '@/components/deals/useDealSpend'
-import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving, type SavingKind } from '@/components/deals/shared'
+import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving, isOld, type SavingKind } from '@/components/deals/shared'
+import { saleOn } from '@/lib/saleDays'
 import { suggestions } from '@/lib/loyalty'
-import type { SpendKind } from '@/lib/dealSpend'
+import { shopping, type SpendKind } from '@/lib/dealSpend'
 
 // Deals → Overview: savings found (logged, or estimated from deals used), what
 // you spend on groceries, fuel and clothing and where (from your own
@@ -30,7 +31,7 @@ const KIND_LABEL: Record<SavingKind, string> = { grocery: 'Groceries', fuel: 'Fu
 const SECTIONS: { kind: SpendKind; label: string; href: string; icon: typeof IconShoppingCart }[] = [
   { kind: 'grocery', label: 'Groceries', href: '/app/deals/groceries', icon: IconShoppingCart },
   { kind: 'fuel', label: 'Fuel', href: '/app/deals/fuel', icon: IconGasStation },
-  { kind: 'clothing', label: 'Clothing', href: '/app/deals/clothing', icon: IconShirt },
+  { kind: 'clothing', label: 'Shopping', href: '/app/deals/shopping', icon: IconShoppingBag },
 ]
 
 export default function DealsOverview() {
@@ -64,7 +65,7 @@ export default function DealsOverview() {
     const year = todayNZ().slice(0, 4)
     const [s, d, p, l, w] = await Promise.all([
       supabase.from('savings_log').select('*').gte('saved_on', `${year}-01-01`).order('saved_on', { ascending: false }).limit(500),
-      supabase.from('local_deals').select('kind, price, item, status, valid_until').in('status', ['new', 'saved']),
+      supabase.from('local_deals').select('kind, price, item, status, valid_until, found_at').in('status', ['new', 'saved']),
       supabase.from('local_deal_prefs').select('fuel_summary, clothing_upcoming').maybeSingle(),
       supabase.from('loyalty_cards').select('program'),
       supabase.from('competitions').select('won_value, won_on').eq('status', 'won').gte('won_on', `${year}-01-01`),
@@ -74,14 +75,14 @@ export default function DealsOverview() {
     const today = todayNZ()
     const f = { grocery: { count: 0, cheapest: null as number | null }, fuel: { count: 0, cheapest: null as number | null }, clothing: { count: 0, cheapest: null as number | null } }
     for (const x of (d.data ?? []) as any[]) {
-      if (x.valid_until && x.valid_until < today) continue
+      if ((x.valid_until && x.valid_until < today) || isOld(x)) continue
       if (x.kind === 'grocery' && !x.item) continue
       f[x.kind as SpendKind].count++
       if (x.kind === 'fuel' && x.price !== null) f.fuel.cheapest = Math.min(f.fuel.cheapest ?? 99, Number(x.price))
     }
     setFound(f)
     setFuelAvg((p.data as any)?.fuel_summary?.area_average ?? null)
-    setNextSale(((p.data as any)?.clothing_upcoming ?? [])[0] ?? null)
+    setNextSale(((p.data as any)?.clothing_upcoming ?? []).find((u: any) => !u.date || u.date > today) ?? null)
     setJoined(((l.data ?? []) as any[]).map(x => x.program))
     setWon(((w.data ?? []) as any[]).reduce((t, x) => t + Number(x.won_value ?? 0), 0))
   }
@@ -93,6 +94,8 @@ export default function DealsOverview() {
     }
   }
 
+  const sale = saleOn(todayNZ())
+  const shop = spend ? shopping(spend) : null
   const total = (savings ?? []).reduce((t, s) => t + Number(s.amount), 0)
   const byKind = (savings ?? []).reduce<Record<string, number>>((m, s) => ({ ...m, [s.kind]: (m[s.kind] ?? 0) + Number(s.amount) }), {})
   const anyEstimated = (savings ?? []).some(s => s.estimated)
@@ -121,9 +124,9 @@ export default function DealsOverview() {
     for (const p of suggestions(byStore, joined).slice(0, 3)) {
       ideas.push({ title: `Join ${p.name}`, href: '/app/deals/loyalty', yearly: null, body: `You've spent ${nzd(p.spend)} at ${p.stores.filter(s => byStore.has(s)).join(' and ')} in six months. ${p.what}` })
     }
-    if (nextSale && spend.byKind.clothing.perMonth > 30) {
-      ideas.push({ title: `Hold clothing buys for ${nextSale.name}${nextSale.date ? ` (${niceDate(nextSale.date)})` : ''}`, href: '/app/deals/clothing', yearly: null,
-        body: `You spend about ${nzd(spend.byKind.clothing.perMonth)} a month on clothing. Buying what isn't urgent in the big sales usually saves 20–40%.` })
+    if (nextSale && !sale && shop && shop.perMonth > 30) {
+      ideas.push({ title: `Hold bigger buys for ${nextSale.name}${nextSale.date ? ` (${niceDate(nextSale.date)})` : ''}`, href: '/app/deals/shopping', yearly: null,
+        body: `You spend about ${nzd(shop.perMonth)} a month on clothing, home, electronics and outdoor gear. Buying what isn't urgent in the big sales usually saves 20–40%.` })
     }
   }
 
@@ -131,11 +134,25 @@ export default function DealsOverview() {
     <div style={{ padding: 28, maxWidth: 1000 }}>
       <h1 style={{ fontFamily: 'Syne, sans-serif', fontWeight: 800, fontSize: 24 }}>Deals</h1>
       <p style={{ color: 'var(--text2)', fontSize: 13, marginTop: 4, marginBottom: 20, maxWidth: 640 }}>
-        Find and track savings: local grocery specials, fuel prices and clothing sales, your loyalty programmes, and competitions and freebies. Worked out from what you actually spend.
+        Find and track savings: local grocery specials, fuel prices and shop sales, your loyalty programmes, and competitions and freebies. Worked out from what you actually spend.
       </p>
 
       {missing && (
         <div className="card" style={{ padding: 20, marginBottom: 20 }}><p style={H2}>One database update needed</p><p style={{ ...SUB, marginTop: 6 }}>Run deals_local_migration.sql in the Supabase SQL Editor, then reload.</p></div>
+      )}
+
+      {sale && !missing && (
+        <div className="card" style={{ padding: 20, marginBottom: 20, borderLeft: '3px solid var(--primary)' }}>
+          <p style={{ ...H2, display: 'flex', alignItems: 'center', gap: 6 }}><IconTag size={16} /> {sale.name} sales are on</p>
+          <p style={{ ...SUB, marginTop: 4 }}>
+            {shop && shop.perMonth > 0 ? `You usually spend about ${nzd(shop.perMonth)} a month on clothing, home, electronics and outdoor gear, so that’s a handy limit to keep to. ` : ''}Worth it for things you already planned to buy.
+          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <Link href="/app/deals/shopping" style={{ ...PRIMARY, textDecoration: 'none' }}>See sales{found.clothing.count ? ` (${found.clothing.count})` : ''}</Link>
+            <Link href="/app/finance/deals" style={{ ...BTN, textDecoration: 'none' }}>Check my big buys</Link>
+            <Link href="/app/deals/community" style={{ ...BTN, textDecoration: 'none' }}>Share a deal you’ve seen</Link>
+          </div>
+        </div>
       )}
 
       {/* Monthly review */}
@@ -245,7 +262,7 @@ export default function DealsOverview() {
       <p style={{ ...LABEL, marginBottom: 10 }}>What you spend (last 6 months)</p>
       <div className="grid grid-cols-1 md:grid-cols-3" style={{ gap: 14, marginBottom: 20 }}>
         {SECTIONS.map(({ kind, label, href, icon: I }) => {
-          const k = spend?.byKind[kind]
+          const k = kind === 'clothing' ? shop : spend?.byKind[kind]
           const f = found[kind]
           return (
             <Link key={kind} href={href} className="card" style={{ padding: 16, textDecoration: 'none', color: 'inherit', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -257,7 +274,7 @@ export default function DealsOverview() {
                 </>
               )}
               <p style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 600 }}>
-                {kind === 'fuel' && f.cheapest ? `Cheapest near you: $${f.cheapest.toFixed(3)}/L` : f.count ? `${f.count} ${kind === 'grocery' ? 'specials on your items' : kind === 'clothing' ? 'sales on now' : 'prices found'}` : 'Set up and search'}
+                {kind === 'fuel' && f.cheapest ? `Cheapest near you: $${f.cheapest.toFixed(3)}/L` : f.count ? `${f.count} ${kind === 'grocery' ? `special${f.count === 1 ? '' : 's'} on your items` : kind === 'clothing' ? `sale${f.count === 1 ? '' : 's'} on now` : `price${f.count === 1 ? '' : 's'} found`}` : 'Set up and search'}
               </p>
             </Link>
           )

@@ -8,6 +8,8 @@ import Anthropic from '@anthropic-ai/sdk';
 // URL never reaches the page. Nothing personal goes into the search: only the
 // item, the likes and the region.
 
+import { saleOn } from './saleDays';
+
 export class DealSearchError extends Error {}
 
 // Research across several searches: worth the most capable model. Each run is
@@ -32,6 +34,12 @@ const sentences = (x: any, max: number) => {
 const date = (x: any) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x)) ? String(x) : null);
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; } };
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+
+/** A line for the search when a big sale is on. Pages about earlier years' sales come up a lot, so it always warns about those. */
+const saleNote = () => {
+  const s = saleOn(today());
+  return `${s ? `The ${s.name} sales are on in New Zealand now, so look for each store's ${s.name} offers first. ` : ''}Sale pages from past years stay online: only use prices and offers for ${today().slice(0, 4)}, and leave out any you can't tell are current.`;
+};
 
 /** Runs a search-backed request to the end and returns its text and the sites the search turned up. */
 async function search(prompt: string, maxSearches: number): Promise<{ text: string; hosts: Set<string> }> {
@@ -112,7 +120,7 @@ export async function checkPrices(w: WatchInput): Promise<{ offers: Offer[]; tim
 Item: ${w.name}
 ${w.details ? `What they want: ${w.details}\n` : ''}Condition: ${condition}
 ${w.target_price ? `Price they're hoping for: $${w.target_price} NZD\n` : ''}
-Search New Zealand retailers, dealers and marketplaces (for example PriceSpy NZ, the big NZ retailers, specialist stores, dealer sites, Trade Me) for current prices in NZD of this item or close matches. Prefer listings that show a price. Then say whether now is a good time to buy or whether it's worth waiting, from NZ sale seasons (e.g. Black Friday, Boxing Day, end of financial year in March, end-of-season and new-model runouts, Click Frenzy) and what's normal for this kind of item.
+Search New Zealand retailers, dealers and marketplaces (for example PriceSpy NZ, the big NZ retailers, specialist stores, dealer sites, Trade Me) for current prices in NZD of this item or close matches. Prefer listings that show a price. ${saleNote()} Then say whether now is a good time to buy or whether it's worth waiting, from NZ sale seasons (e.g. Black Friday, Boxing Day, end of financial year in March, end-of-season and new-model runouts, Click Frenzy) and what's normal for this kind of item.
 
 Reply with JSON only, no other text:
 {"offers": [{"retailer": store or dealer name, "title": the listing's product name, "price": NZD number including GST, "was_price": number or null, "condition": "new" or "used", "url": the listing's link exactly as found, "note": short detail worth knowing (e.g. "on sale until 8 Dec", "2019, 80,000 km", "includes delivery") or null}],
@@ -128,7 +136,7 @@ Up to 8 offers, cheapest first. Only include prices you actually saw in the sear
     retailer: str(o?.retailer, 80),
     title: str(o?.title, 160),
     price: num(o?.price),
-    was_price: num(o?.was_price) || null,
+    was_price: (num(o?.was_price) ?? 0) > (num(o?.price) ?? 0) ? num(o?.was_price) : null,
     condition: o?.condition === 'new' || o?.condition === 'used' ? o.condition : null,
     url: safeUrl(o?.url, hosts),
     note: str(o?.note, 200),
@@ -355,19 +363,27 @@ ${message.slice(0, 6000)}
   };
 }
 
-// ── Local deals: groceries, fuel, clothing ──────────────────────────────────
+// ── Local deals: groceries, fuel, shopping ──────────────────────────────────
 // Only the area, the stores the person chose and their list are searched for.
 
 export interface LocalDeal {
   title: string; store: string | null; location: string | null; item: string | null
   price: number | null; was_price: number | null; unit: string | null; discount: string | null
   valid_until: string | null; url: string | null; note: string | null
+  category?: ShopCategory
 }
-const price3 = (x: any) => { const n = num(x); return n === null ? null : Math.round(n * 1000) / 1000; };
+/** To a tenth of a cent, as fuel is priced. */
+const price3 = (x: any) => {
+  if (x === null || x === undefined || x === '') return null;
+  const n = typeof x === 'string' ? Number(x.replace(/[$,\s]|NZD/gi, '')) : Number(x);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 1000) / 1000 : null;
+};
 function cleanDeal(d: any, hosts: Set<string>): LocalDeal {
+  const price = price3(d?.price), was = price3(d?.was_price);
   return {
     title: str(d?.title, 160)!, store: str(d?.store, 80), location: str(d?.location, 120), item: str(d?.item, 80),
-    price: price3(d?.price), was_price: price3(d?.was_price) || null, unit: str(d?.unit, 30), discount: str(d?.discount, 80),
+    // A "was" price that isn't higher is a mistake.
+    price, was_price: was && (price === null || was > price) ? was : null, unit: str(d?.unit, 30), discount: str(d?.discount, 80),
     valid_until: date(d?.valid_until), url: safeUrl(d?.url, hosts), note: str(d?.note, 240),
   };
 }
@@ -419,20 +435,40 @@ Up to 12 stations, cheapest first. Only prices you actually saw; prices change d
   return { deals, summary: { area_average: avg && avg > 1 && avg < 6 ? avg : null, discounts, tip: sentences(r?.tip, 300) } };
 }
 
-export async function findClothingDeals(p: { area: string | null; stores: string[]; brands: string[]; who: string | null }) {
-  const prompt = `Today is ${today()}. Find clothing and footwear sales on now in New Zealand${p.area ? ` (in store near ${p.area}, or online with NZ delivery)` : ''}${p.who ? ` for ${p.who}` : ''}.
-Stores they like: ${p.stores.join(', ') || 'any'}. Brands they like: ${p.brands.join(', ') || 'any'}.
-Include store-wide sales, category sales and promo codes valid now. Then list sales expected in the next six weeks (e.g. Boxing Day, end of season, Click Frenzy).
+export const SHOP_CATEGORIES = {
+  clothing: 'clothing and footwear',
+  home: 'homeware (kitchen, bedding, furniture, small appliances)',
+  electronics: 'electronics and whiteware (TVs, computers, phones, audio, fridges, washing machines)',
+  outdoor: 'outdoor equipment (camping, hiking, fishing, bikes, sports gear, barbecues, outdoor furniture)',
+} as const;
+export type ShopCategory = keyof typeof SHOP_CATEGORIES;
+const PER_CATEGORY = 10;
+
+export async function findShoppingDeals(p: { area: string | null; categories: ShopCategory[]; stores: string[]; brands: string[]; who: string | null }) {
+  const cats = p.categories;
+  const prompt = `Today is ${today()}. Find sales on now in New Zealand${p.area ? ` (in store near ${p.area}, or online with NZ delivery)` : ''} for each of these:
+${cats.map(c => `- "${c}": ${SHOP_CATEGORIES[c]}${c === 'clothing' && p.who ? `, for ${p.who}` : ''}`).join('\n')}
+Stores they like: ${p.stores.join(', ') || 'any'}. Brands they like: ${p.brands.join(', ') || 'any'}. Look at those first where they sell that kind of thing${cats.length > 1 ? ', and use other well-known NZ stores for any kind their stores don\'t cover. Search for every kind on the list, not just the first' : ''}.
+Include store-wide sales, category sales and promo codes valid now${cats.some(c => c !== 'clothing') ? ', and strong prices on particular products (name the model or size)' : ''}. ${saleNote()} Then list sales that haven't begun yet and are expected in the next six weeks (e.g. Boxing Day, back to school, end of season, Click Frenzy).
 
 Reply with JSON only, no other text:
-{"deals": [{"title": what's on sale, "store": store or brand, "location": null or the branch, "discount": e.g. "30% off" or "code SUMMER20", "price": a headline price (number) or null, "was_price": number or null, "valid_until": YYYY-MM-DD or null, "url": the sale page as found, "note": conditions in one short sentence or null}],
+{"deals": [{"category": ${cats.map(c => `"${c}"`).join(' or ')}, "title": what's on sale, "store": store or brand, "location": null or the branch, "discount": e.g. "30% off" or "code SUMMER20", "price": a headline price (number) or null, "was_price": number or null, "valid_until": YYYY-MM-DD or null, "url": the sale page as found, "note": conditions in one short sentence or null}],
  "upcoming": [{"name": sale, "date": YYYY-MM-DD or null, "note": one short sentence}]}
 
-Up to 15 deals. Only sales you actually found in the search results.`;
-  const { text, hosts } = await search(prompt, 6);
+Up to ${cats.length > 1 ? '8 deals for each kind' : '15 deals'}. Only sales you actually found in the search results.`;
+  const { text, hosts } = await search(prompt, Math.min(12, 4 + 2 * cats.length));
   const r = parse(text);
-  const deals = (Array.isArray(r?.deals) ? r.deals : []).map((d: any) => cleanDeal(d, hosts)).filter(fresh).slice(0, 15);
+  const count = new Map<string, number>();
+  const deals = (Array.isArray(r?.deals) ? r.deals : [])
+    .map((d: any) => ({ ...cleanDeal(d, hosts), category: cats.length === 1 ? cats[0] : cats.find(c => c === d?.category) ?? null }))
+    // Kinds that weren't asked for are left out, and none can crowd out the rest.
+    .filter((d: any) => {
+      if (!fresh(d) || !d.category) return false;
+      const n = (count.get(d.category) ?? 0) + 1;
+      count.set(d.category, n);
+      return n <= (cats.length === 1 ? 15 : PER_CATEGORY);
+    });
   const upcoming = (Array.isArray(r?.upcoming) ? r.upcoming : []).map((u: any) => ({ name: str(u?.name, 80), date: date(u?.date), note: str(u?.note, 200) }))
-    .filter((u: any) => u.name && (!u.date || u.date >= today())).slice(0, 6);
+    .filter((u: any) => u.name && (!u.date || u.date > today())).slice(0, 6);
   return { deals, summary: upcoming };
 }

@@ -1,7 +1,6 @@
-'use client'
-export const dynamic = 'force-dynamic'
-import { LocalDealsPage } from '@/components/deals/LocalDealsPage'
+import { redirect } from 'next/navigation'
 
+// Clothing became Shopping; older notifications still link here.
 export default function Page() {
-  return <LocalDealsPage kind="clothing" />
+  redirect('/app/deals/shopping')
 }

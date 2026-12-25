@@ -13,6 +13,16 @@ export const nzd = (n: number, cents = false) => n.toLocaleString('en-NZ', { sty
 export const niceDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 export const todayNZ = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' })
 
+/** How long a price or sale with no end date is worth believing. Fuel moves fastest. */
+export const isOld = (d: { kind: string; valid_until: string | null; found_at: string }) =>
+  !d.valid_until && Date.now() - Date.parse(d.found_at) > (d.kind === 'fuel' ? 5 : 10) * 86_400_000
+/** Percent off, from the two prices or the words ("30% off"). */
+export function percentOff(d: { price: number | null; was_price: number | null; discount: string | null }): number | null {
+  if (d.price !== null && d.was_price && d.was_price > d.price) return Math.round((1 - d.price / d.was_price) * 100)
+  const m = d.discount?.match(/(\d{1,2})\s?%/)
+  return m ? Number(m[1]) : null
+}
+
 export type SavingKind = 'grocery' | 'fuel' | 'clothing' | 'loyalty' | 'competition' | 'other'
 
 /** Records a saving. Estimated unless the person typed the exact amount. */

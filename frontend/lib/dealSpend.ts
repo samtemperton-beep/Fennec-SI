@@ -55,6 +55,35 @@ const STORES: { kind: SpendKind; name: string; re: RegExp }[] = [
   { kind: 'clothing', name: 'Shein', re: /shein/i },
 ]
 
+// Shops for Deals → Shopping that aren't groceries, fuel or clothing. Kept apart
+// from STORES so clothing totals and the monthly review aren't changed by a new TV.
+export type ShopCategory = 'clothing' | 'home' | 'electronics' | 'outdoor'
+export const SHOP_LABEL: Record<ShopCategory, string> = { clothing: 'Clothing', home: 'Home', electronics: 'Electronics', outdoor: 'Outdoors' }
+export const SHOP_CATEGORIES = Object.keys(SHOP_LABEL) as ShopCategory[]
+const SHOPS: { category: ShopCategory; name: string; re: RegExp }[] = [
+  { category: 'home', name: 'The Warehouse', re: /\bthe\s*warehouse\b(?!\s*stat)/i },
+  { category: 'home', name: 'Briscoes', re: /\bbriscoes?\b/i },
+  { category: 'home', name: 'Mitre 10', re: /mitre\s*10/i },
+  { category: 'home', name: 'Bunnings', re: /bunnings/i },
+  { category: 'home', name: 'Freedom', re: /freedom\s*(?:furniture|nz)/i },
+  { category: 'home', name: 'Adairs', re: /\badairs\b/i },
+  { category: 'home', name: 'Bed Bath & Beyond', re: /bed\s*bath/i },
+  { category: 'home', name: 'IKEA', re: /\bikea\b/i },
+  { category: 'electronics', name: 'Noel Leeming', re: /noel\s*leeming/i },
+  { category: 'electronics', name: 'JB Hi-Fi', re: /\bjb\s*hi/i },
+  { category: 'electronics', name: 'PB Tech', re: /\bpb\s*tech/i },
+  { category: 'electronics', name: 'Harvey Norman', re: /harvey\s*norman/i },
+  { category: 'outdoor', name: 'Bivouac', re: /bivouac/i },
+  { category: 'outdoor', name: 'Burnsco', re: /burnsco/i },
+]
+// Clothing stores that also sell the other kinds, and shops that sell more than one.
+const ALSO: Partial<Record<ShopCategory, string[]>> = {
+  clothing: ['The Warehouse'], home: ['Kmart', 'Farmers', 'Harvey Norman'], electronics: ['The Warehouse'],
+  outdoor: ['Kathmandu', 'Macpac', 'Torpedo7', 'Hunting & Fishing', 'Rebel Sport', 'Mitre 10', 'Bunnings'],
+}
+/** Stores to offer for the kinds of shopping chosen. */
+export const SHOP_NAMES = (cats: ShopCategory[]) => [...new Set(cats.flatMap(c => [...(c === 'clothing' ? STORE_NAMES('clothing') : SHOPS.filter(s => s.category === c).map(s => s.name)), ...(ALSO[c] ?? [])]))]
+
 export const STORE_NAMES = (k: SpendKind) => STORES.filter(s => s.kind === k).map(s => s.name)
 
 export function classify(description: string | null | undefined, category: string | null | undefined): { kind: SpendKind; store: string } | null {
@@ -83,8 +112,18 @@ function tidy(d: string) {
 export interface Tx { date: string; description: string | null; amount: number; category: string | null }
 export interface SpendSummary {
   byKind: Record<SpendKind, { total: number; perMonth: number; stores: { store: string; total: number; count: number }[]; months: Record<string, number> }>
+  /** Home, electronics and outdoor shops, not counted in byKind. */
+  shops: { store: string; category: ShopCategory; total: number }[]
   months: string[]
   days: number
+}
+
+/** Clothing and the other shops together, for Deals → Shopping. */
+export function shopping(s: SpendSummary) {
+  const by = SHOP_CATEGORIES.map(category => ({ category, total: (category === 'clothing' ? s.byKind.clothing.total : 0) + s.shops.filter(x => x.category === category).reduce((t, x) => t + x.total, 0) })).filter(x => x.total > 0)
+  const total = by.reduce((t, x) => t + x.total, 0)
+  const stores = [...s.byKind.clothing.stores, ...s.shops].map(x => ({ store: x.store, total: x.total })).sort((a, b) => b.total - a.total)
+  return { by, total, perMonth: total / s.days * 30.44, stores }
 }
 
 /** Spending (money out) by kind and store over the transactions given. */
@@ -94,9 +133,13 @@ export function summarise(txs: Tx[], from: string, to: string): SpendSummary {
   const byKind: SpendSummary['byKind'] = { grocery: blank(), fuel: blank(), clothing: blank() }
   const stores: Record<SpendKind, Map<string, { total: number; count: number }>> = { grocery: new Map(), fuel: new Map(), clothing: new Map() }
   const months = new Set<string>()
+  const shops = new Map<string, SpendSummary['shops'][number]>()
   for (const t of txs) {
     if (t.amount >= 0) continue
     const c = classify(t.description, t.category)
+    // A shop filed under Groceries by category stays groceries.
+    const shop = c ? undefined : SHOPS.find(s => s.re.test(t.description ?? ''))
+    if (shop) { const s = shops.get(shop.name) ?? { store: shop.name, category: shop.category, total: 0 }; s.total -= t.amount; shops.set(shop.name, s) }
     if (!c) continue
     const amt = -t.amount
     const m = t.date.slice(0, 7)
@@ -112,5 +155,5 @@ export function summarise(txs: Tx[], from: string, to: string): SpendSummary {
     byKind[kind].stores = [...stores[kind].entries()].map(([store, v]) => ({ store, ...v })).sort((a, b) => b.total - a.total)
     byKind[kind].perMonth = byKind[kind].total / days * 30.44
   }
-  return { byKind, months: [...months].sort(), days }
+  return { byKind, shops: [...shops.values()].sort((a, b) => b.total - a.total), months: [...months].sort(), days }
 }

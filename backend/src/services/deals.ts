@@ -7,6 +7,7 @@ import { canUse } from './plans';
 import { scanCompMail, publicUrl } from './compMail';
 import { localDealsTick } from './localDeals';
 import { savingsReviewTick } from './savingsReview';
+import { dueBefore } from './saleDays';
 
 // Saving what Big buys and Competitions find (deals_migration.sql), the
 // notifications that follow, and the weekly background searches.
@@ -355,7 +356,7 @@ async function drawReminders(userId: string) {
 }
 
 // ── Background ──────────────────────────────────────────────────────────────
-// Every hour: big buys not checked for a week get checked, and people whose
+// Every hour: big buys not checked for a week (or since a big sale began) get checked, and people whose
 // competitions weren't searched for a week get a new search. A few per run,
 // so a backlog spreads out. Reminders need no search and run for everyone.
 
@@ -383,7 +384,7 @@ export async function dealsTick() {
     let checked = 0, searched = 0, notes = 0;
 
     const { data: due, error } = await supabase.from('deal_watches').select('id, user_id').eq('status', 'active')
-      .or(`last_checked_at.is.null,last_checked_at.lt.${weekAgo}`).order('last_checked_at', { ascending: true, nullsFirst: true }).limit(PER_RUN * 3);
+      .or(`last_checked_at.is.null,last_checked_at.lt.${new Date(dueBefore(WEEK_MS)).toISOString()}`).order('last_checked_at', { ascending: true, nullsFirst: true }).limit(PER_RUN * 3);
     if (error) { if (!/deal_watches/.test(error.message)) console.error('[deals] list failed:', error.message); return; } // before deals_migration.sql
     for (const w of (due ?? []).filter(w => can.deals(w.user_id)).slice(0, PER_RUN)) {
       try { await runWatchCheck(w.id, w.user_id); checked++; }

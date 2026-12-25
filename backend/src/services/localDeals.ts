@@ -1,14 +1,16 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import ws from 'ws';
-import { findGroceryDeals, findFuelPrices, findClothingDeals, DealSearchError, type LocalDeal } from './dealFinder';
+import { findGroceryDeals, findFuelPrices, findShoppingDeals, SHOP_CATEGORIES, DealSearchError, type LocalDeal, type ShopCategory } from './dealFinder';
 import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
 import { refreshFuel, refreshFood, placesNear, describePlaces, type FoodBenchmark } from './priceData';
 import { reportsNear } from './fuelReports';
+import { dueBefore } from './saleDays';
 import { matchItem, priceSignal } from './foodMatch';
 
-// Deals → Groceries, Fuel and Clothing (deals_local_migration.sql). Weekly
+// Deals → Groceries, Fuel and Shopping (deals_local_migration.sql, and
+// deals_shopping_migration.sql: Shopping is stored as 'clothing', which it began as). Weekly
 // searches (fuel twice a week) for the person's area, chosen stores and list;
 // what's found replaces the last search's unsaved results. Plus loyalty points
 // expiry reminders.
@@ -21,6 +23,7 @@ const supabase: SupabaseClient = createClient(
 
 export type LocalKind = 'grocery' | 'fuel' | 'clothing';
 export const LOCAL_KINDS: LocalKind[] = ['grocery', 'fuel', 'clothing'];
+const PATH: Record<LocalKind, string> = { grocery: 'groceries', fuel: 'fuel', clothing: 'shopping' };
 const DAY = 24 * 3600_000;
 /** How often each is searched in the background. Fuel prices move fastest. */
 const EVERY: Record<LocalKind, number> = { grocery: 7 * DAY, fuel: 3.5 * DAY, clothing: 7 * DAY };
@@ -47,8 +50,10 @@ export async function runLocalDeals(userId: string, kind: LocalKind) {
     const r = await findFuelPrices({ area: p.area, fuel: p.fuel_type ?? '91', brands: p.fuel_brands ?? [], nearby: near?.fuel.length ? describePlaces(near.fuel) : undefined, national: mbie?.prices[fuelKey] ?? null, reported: reported || undefined });
     deals = r.deals; patch = { fuel_summary: r.summary, last_fuel_at: new Date().toISOString() };
   } else {
-    if (!p.clothing_stores?.length && !p.clothing_brands?.length) throw new DealSearchError('Add a few stores or brands you like.');
-    const r = await findClothingDeals({ area: p.area, stores: p.clothing_stores ?? [], brands: p.clothing_brands ?? [], who: p.clothing_for });
+    if (!p?.clothing_stores?.length && !p?.clothing_brands?.length) throw new DealSearchError('Add a few stores or brands you like.');
+    const categories = ((p.shop_categories ?? ['clothing']) as string[]).filter((c): c is ShopCategory => c in SHOP_CATEGORIES);
+    if (!categories.length) throw new DealSearchError('Choose at least one thing to look for sales on.');
+    const r = await findShoppingDeals({ area: p.area, categories, stores: p.clothing_stores ?? [], brands: p.clothing_brands ?? [], who: p.clothing_for });
     deals = r.deals; patch = { clothing_upcoming: r.summary, last_clothing_at: new Date().toISOString() };
   }
 
@@ -74,9 +79,9 @@ function headline(kind: LocalKind, deals: LocalDeal[]): { title: string; body: s
   }
   if (kind === 'fuel') {
     const c = deals[0];
-    return { title: `Cheapest fuel near you: ${money(c.price!)}/L`, body: `${c.title}${c.location ? `, ${c.location}` : ''}. Prices change daily, so check before you go.` };
+    return { title: `Cheapest fuel near you: $${c.price!.toFixed(3)}/L`, body: `${c.title}${c.location ? `, ${c.location}` : ''}. Prices change daily, so check before you go.` };
   }
-  return { title: `${deals.length} clothing sale${deals.length === 1 ? '' : 's'} on now`, body: deals.slice(0, 3).map(d => `${d.store ?? d.title}${d.discount ? ` ${d.discount}` : ''}`).join('; ') + '.' };
+  return { title: `${deals.length} sale${deals.length === 1 ? '' : 's'} on now`, body: deals.slice(0, 3).map(d => `${d.store ?? d.title}${d.discount ? ` ${d.discount}` : ''}`).join('; ') + '.' };
 }
 
 /** When a new month of Stats NZ prices arrives: things on someone's list that are
@@ -114,7 +119,7 @@ export async function localDealsTick(perRun = 10) {
     const [settings, { data: profiles }, { data: prefs, error }] = await Promise.all([
       getPlatformSettings(),
       supabase.from('profiles').select('id, subscription_tier'),
-      supabase.from('local_deal_prefs').select('user_id, area, grocery_active, fuel_active, clothing_active, grocery_stores, staples, clothing_stores, clothing_brands, last_grocery_at, last_fuel_at, last_clothing_at'),
+      supabase.from('local_deal_prefs').select('user_id, area, grocery_active, fuel_active, clothing_active, grocery_stores, staples, clothing_stores, clothing_brands, shop_categories, last_grocery_at, last_fuel_at, last_clothing_at'),
     ]);
     if (error) return; // before deals_local_migration.sql
     const premium = new Set((profiles ?? []).filter(p => p.subscription_tier === 'premium').map(p => p.id as string));
@@ -126,16 +131,17 @@ export async function localDealsTick(perRun = 10) {
         if (ran >= perRun) break;
         if (!(p as any)[`${kind}_active`]) continue;
         const last = (p as any)[`last_${kind}_at`] as string | null;
-        if (last && Date.now() - Date.parse(last) < EVERY[kind]) continue;
+        // Shopping is searched again when a big sale begins, even mid-week.
+        if (last && Date.parse(last) >= (kind === 'clothing' ? dueBefore(EVERY[kind]) : Date.now() - EVERY[kind])) continue;
         const ready = kind === 'grocery' ? p.area && p.grocery_stores?.length && p.staples?.length
-          : kind === 'fuel' ? p.area : (p.clothing_stores?.length || p.clothing_brands?.length);
+          : kind === 'fuel' ? p.area : (p.shop_categories?.length && (p.clothing_stores?.length || p.clothing_brands?.length));
         if (!ready) continue;
         ran++;
         try {
           const r = await runLocalDeals(p.user_id, kind);
           const h = headline(kind, r.deals);
           if (h && (await prefsFor(p.user_id)).deal_alerts) {
-            await notify(p.user_id, { type: 'local_deals', key: `local:${kind}:${nzNow().date}`, link: `/app/deals/${kind === 'grocery' ? 'groceries' : kind}`, ...h });
+            await notify(p.user_id, { type: 'local_deals', key: `local:${kind}:${nzNow().date}`, link: `/app/deals/${PATH[kind]}`, ...h });
           }
         } catch (e: any) { console.error(`[deals] local ${kind} ${p.user_id.slice(0, 8)} failed: ${e?.message ?? e}`); }
       }

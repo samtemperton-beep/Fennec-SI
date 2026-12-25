@@ -7,6 +7,8 @@ import { IconTag, IconPlus, IconRefresh, IconTrash, IconExternalLink, IconTarget
 import { createClient } from '@/lib/supabase'
 import { api } from '@/lib/api'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
+import { saleOn } from '@/lib/saleDays'
+import { todayNZ } from '@/components/deals/shared'
 import { BudgetTabs } from '@/components/budget/BudgetTabs'
 
 // Finance → Budget → Big buys (deals_migration.sql). Something expensive being saved
@@ -194,7 +196,7 @@ export default function BigBuysPage() {
 
       {watches.length > 0 && (
         <p style={{ ...SUB, fontSize: 11, marginTop: 18 }}>
-          Prices are what Fennec found on retailer and listing pages when it checked, and can change. Check the price, delivery and warranty with the seller before you buy. Fennec checks each active item once a week.
+          Prices are what Fennec found on retailer and listing pages when it checked, and can change. Check the price, delivery and warranty with the seller before you buy. Fennec checks each active item once a week, and when the Black Friday and Boxing Day sales begin.
         </p>
       )}
     </div>
@@ -216,6 +218,12 @@ function WatchCard({ w, rows, goal, checking, onCheck, onEdit, onRemove, onStatu
   const best = w.best_offer
   const t = w.timing
   const v = t ? VERDICT[t.verdict] : null
+  // Advice from before a sale began is out of date once it's on.
+  const today = todayNZ()
+  const sale = saleOn(today)
+  const upcoming = (t?.upcoming_sales ?? []).filter(s => !s.date || s.date > today)
+  const began = w.last_checked_at ? sale && Date.parse(w.last_checked_at) < Date.parse(`${sale.starts}T00:00:00+13:00`) ? `${sale.name} sales are on`
+    : (t?.upcoming_sales ?? []).filter(s => s.date && s.date <= today && w.last_checked_at! < new Date(`${s.date}T00:00:00+12:00`).toISOString()).map(s => `${s.name} has started`)[0] : undefined
   const saved = goal ? Number(goal.current_amount) : null
   const price = latest[0]?.price ?? (w.best_price !== null ? Number(w.best_price) : null)
 
@@ -252,13 +260,19 @@ function WatchCard({ w, rows, goal, checking, onCheck, onEdit, onRemove, onStatu
         </div>
       )}
 
-      {t && v && (
+      {began && w.status === 'active' && (
+        <p style={{ marginTop: 14, padding: '10px 12px', borderRadius: 10, background: 'var(--primary-light)', fontSize: 13 }}>
+          <b>{began}</b>, and these prices are from before then. Press Check prices for today’s.
+        </p>
+      )}
+
+      {t && v && !(began && w.status === 'active') && (
         <div style={{ marginTop: 14 }}>
           <span style={{ fontSize: 11, fontWeight: 700, fontFamily: 'Syne, sans-serif', padding: '3px 8px', borderRadius: 6, color: v.color, background: v.bg }}>{v.label}</span>
           {t.summary && <p style={{ fontSize: 13, marginTop: 8, lineHeight: 1.55 }}>{t.summary}</p>}
-          {(t.best_months.length > 0 || t.upcoming_sales.length > 0) && (
+          {(t.best_months.length > 0 || upcoming.length > 0) && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-              {t.upcoming_sales.map(s => (
+              {upcoming.map(s => (
                 <span key={`${s.name}${s.date}`} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                   <IconCalendarEvent size={12} /> {s.name}{s.date ? `, ${fmtDate(s.date)}` : ''}
                 </span>

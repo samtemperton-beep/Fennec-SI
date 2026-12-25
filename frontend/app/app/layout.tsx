@@ -9,7 +9,7 @@ import {
   IconSettings, IconLogout, IconTrophy,
   IconSun, IconMoon, IconShield, IconBuildingBank, IconArrowsExchange,
   IconWallet, IconReceipt, IconLayoutDashboard, IconPigMoney, IconCoins,
-  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShirt, IconCards, IconUsersGroup, IconCopy, IconTournament, IconUmbrella } from '@tabler/icons-react'
+  IconBriefcase, IconCalculator, IconFileInvoice, IconHome, IconShieldCheck, IconMessageReport, IconHelpCircle, IconGift, IconDiscount2, IconShoppingCart, IconGasStation, IconShoppingBag, IconCards, IconUsersGroup, IconCopy, IconTournament, IconUmbrella } from '@tabler/icons-react'
 import { FennecAI } from '@/components/shared/FennecAI'
 import { FoxIcon } from '@/components/shared/FoxIcon'
 import { MarketTicker } from '@/components/shared/MarketTicker'
@@ -93,7 +93,7 @@ const SECTIONS = {
           { href: '/app/deals',           label: 'Overview',  icon: IconDiscount2 },
           { href: '/app/deals/groceries', label: 'Groceries', icon: IconShoppingCart },
           { href: '/app/deals/fuel',      label: 'Fuel',      icon: IconGasStation },
-          { href: '/app/deals/clothing',  label: 'Clothing',  icon: IconShirt },
+          { href: '/app/deals/shopping',  label: 'Shopping',  icon: IconShoppingBag },
           { href: '/app/deals/loyalty',   label: 'Loyalty',   icon: IconCards },
           { href: '/app/deals/community', label: 'Community', icon: IconUsersGroup },
         ],
@@ -183,7 +183,7 @@ const LOCKED_PAGES: { prefix: string; feature: PlanFeature; title: string; blurb
   { prefix: '/app/finance/deals', feature: 'deals', title: 'Big buys', blurb: 'Saving for something big, like a spa or a car? Fennec checks NZ prices every week, tracks the lowest, and tells you when a sale is worth waiting for.' },
   { prefix: '/app/deals/groceries', feature: 'local_deals', title: 'Grocery deals', blurb: 'Fennec checks this week’s specials at your supermarkets for the things you buy, and which store is cheapest for your list.' },
   { prefix: '/app/deals/fuel', feature: 'local_deals', title: 'Fuel prices', blurb: 'The cheapest fuel near you, twice a week, and which discounts suit where you fill up.' },
-  { prefix: '/app/deals/clothing', feature: 'local_deals', title: 'Clothing sales', blurb: 'Sales on now at the stores and brands you like, and the big sales coming up.' },
+  { prefix: '/app/deals/shopping', feature: 'local_deals', title: 'Shop sales', blurb: 'Sales on now for clothing, home, electronics and outdoor gear at the stores and brands you like, and the big sales coming up.' },
   { prefix: '/app/deals/competitions', feature: 'competitions', title: 'Competitions', blurb: 'Tell Fennec what you like and it finds NZ competitions worth entering each week, and reminds you before the ones you save close.' },
   { prefix: '/app/opportunities', feature: 'opportunities', title: 'Discover', blurb: 'Under-the-radar companies matched to your risk level and interests.' },
 ]
