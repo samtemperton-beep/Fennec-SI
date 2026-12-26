@@ -75,7 +75,7 @@ export default function DealsOverview() {
     const today = todayNZ()
     const f = { grocery: { count: 0, cheapest: null as number | null }, fuel: { count: 0, cheapest: null as number | null }, clothing: { count: 0, cheapest: null as number | null } }
     for (const x of (d.data ?? []) as any[]) {
-      if ((x.valid_until && x.valid_until < today) || isOld(x)) continue
+      if ((x.kind === 'clothing' && x.item) || (x.valid_until && x.valid_until < today) || isOld(x)) continue
       if (x.kind === 'grocery' && !x.item) continue
       f[x.kind as SpendKind].count++
       if (x.kind === 'fuel' && x.price !== null) f.fuel.cheapest = Math.min(f.fuel.cheapest ?? 99, Number(x.price))

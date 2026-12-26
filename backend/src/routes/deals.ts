@@ -5,7 +5,7 @@ import { requireAuth, requireFeature, checkAndIncrementUsage } from '../middlewa
 import { DealSearchError } from '../services/dealFinder';
 import { runWatchCheck, runCompetitionSearch, addCompetitionFromLink, runFreebieSearch, MANUAL_GAP_MS } from '../services/deals';
 import { checkScam } from '../services/dealFinder';
-import { runLocalDeals, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from '../services/localDeals';
+import { runLocalDeals, runProductSearch, productSearchBlocked, LOCAL_KINDS, LOCAL_MANUAL_GAP_MS, type LocalKind } from '../services/localDeals';
 import { writeReview, previousMonth } from '../services/savingsReview';
 import { refreshFuel, refreshFood, placesNear } from '../services/priceData';
 import { reportFuel, reportsNear, FuelReportError } from '../services/fuelReports';
@@ -124,6 +124,20 @@ router.post('/local/:kind/search', requireAuth, requireFeature('local_deals'), a
   if (!await checkAndIncrementUsage(req, res)) return;
   try { const r = await runLocalDeals(userId, kind); res.json({ found: r.found }); }
   catch (e: any) { failed(res, e, `${kind} search`); }
+});
+
+// ── POST /api/deals/product-search { what, max_price?, condition? } ─────────
+router.post('/product-search', requireAuth, requireFeature('local_deals'), async (req: any, res) => {
+  const what = String(req.body?.what ?? '').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+  if (what.length < 2) return res.status(400).json({ error: "Type what you're looking for, e.g. air fryer." });
+  const max = req.body?.max_price == null ? null : Number(req.body.max_price);
+  if (max !== null && !(max > 0 && max < 1e7)) return res.status(400).json({ error: 'The most to spend should be a number.' });
+  const condition = ['new', 'used', 'either'].includes(req.body?.condition) ? req.body.condition : 'new';
+  const blocked = productSearchBlocked(req.user.id);
+  if (blocked) return res.status(429).json({ error: blocked });
+  if (!await checkAndIncrementUsage(req, res)) return;
+  try { res.json(await runProductSearch(req.user.id, { what, condition, max })); }
+  catch (e: any) { failed(res, e, 'product search'); }
 });
 
 // ── POST /api/deals/review { month? } ── write a month's savings review now ──

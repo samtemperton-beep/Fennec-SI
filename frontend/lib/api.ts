@@ -400,6 +400,8 @@ export const api = {
     apiFetch('/api/deals/review', { method: 'POST', body: JSON.stringify({ month: month ?? null }) }),
   searchLocalDeals: (kind: 'grocery' | 'fuel' | 'clothing'): Promise<{ found: number }> =>
     apiFetch(`/api/deals/local/${kind}/search`, { method: 'POST', body: JSON.stringify({}) }),
+  searchProduct: (q: { what: string; max_price: number | null; condition: 'new' | 'used' | 'either' }): Promise<ProductSearchResult> =>
+    apiFetch('/api/deals/product-search', { method: 'POST', body: JSON.stringify(q) }),
   scanCompMail: (): Promise<{ address: string; senders: number; newSenders: number; maybeWon: number }> =>
     apiFetch('/api/deals/competitions/mail-scan', { method: 'POST', body: JSON.stringify({}) }),
   unsubscribeSender: (id: string): Promise<{ done: boolean; open: string | null }> =>
@@ -496,3 +498,5 @@ export const api = {
 }
 
 export type PrivateField = 'ird_number' | 'gst_number' | 'bank_account' | 'home_address'
+
+export interface ProductSearchResult { item: string; found: number; typical_price: number | null; tip: string | null }

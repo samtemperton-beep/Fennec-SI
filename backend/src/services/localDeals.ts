@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import ws from 'ws';
-import { findGroceryDeals, findFuelPrices, findShoppingDeals, SHOP_CATEGORIES, DealSearchError, type LocalDeal, type ShopCategory } from './dealFinder';
+import { findGroceryDeals, findFuelPrices, findShoppingDeals, findProduct, SHOP_CATEGORIES, DealSearchError, type LocalDeal, type ShopCategory } from './dealFinder';
 import { notify, prefsFor, nzNow } from './notify';
 import { getPlatformSettings } from '../middleware/auth';
 import { canUse } from './plans';
@@ -58,13 +58,47 @@ export async function runLocalDeals(userId: string, kind: LocalKind) {
   }
 
   // The last search's results go, except ones the person saved or used.
-  await supabase.from('local_deals').delete().eq('user_id', userId).eq('kind', kind).in('status', ['new', 'hidden']);
+  // Shopping's product searches (they have an item) stay for a month.
+  const old = supabase.from('local_deals').delete().eq('user_id', userId).eq('kind', kind).in('status', ['new', 'hidden']);
+  await (kind === 'clothing' ? old.or(`item.is.null,found_at.lt.${new Date(Date.now() - 30 * DAY).toISOString()}`) : old);
   if (deals.length) {
     const { error: e } = await supabase.from('local_deals').insert(deals.map(d => ({ ...d, kind, user_id: userId })));
     if (e) throw new Error(e.message);
   }
   await supabase.from('local_deal_prefs').update(patch).eq('user_id', userId);
   return { found: deals.length, deals };
+}
+
+// Each product search is a paid web search, so there's a daily number per person,
+// and one at a time. Kept in memory: a restart only makes it more generous.
+export const PRODUCT_SEARCHES_A_DAY = 10;
+const productRuns = new Map<string, number[]>();
+const productBusy = new Set<string>();
+
+/** Why a product search can't start now, or null if it can. */
+export function productSearchBlocked(userId: string): string | null {
+  if (productBusy.has(userId)) return 'A product search is already running. Give it a minute to finish.';
+  const recent = (productRuns.get(userId) ?? []).filter(t => t > Date.now() - DAY);
+  return recent.length >= PRODUCT_SEARCHES_A_DAY ? `That's ${PRODUCT_SEARCHES_A_DAY} product searches in 24 hours. You can search again later.` : null;
+}
+
+/** Deals → Shopping → Find a product. Kept as Shopping deals with `item` set. */
+export async function runProductSearch(userId: string, q: { what: string; condition: 'new' | 'used' | 'either'; max: number | null }) {
+  productBusy.add(userId);
+  productRuns.set(userId, [...(productRuns.get(userId) ?? []).filter(t => t > Date.now() - DAY), Date.now()]);
+  try {
+    const { data: p } = await supabase.from('local_deal_prefs').select('area, clothing_stores').eq('user_id', userId).maybeSingle();
+    const r = await findProduct({ ...q, area: p?.area ?? null, stores: p?.clothing_stores ?? [] });
+    if (r.deals.length) {
+      // The same product's last results go once the new ones are in, except saved or used ones.
+      const { data: before } = await supabase.from('local_deals').select('id, item').eq('user_id', userId).eq('kind', 'clothing').not('item', 'is', null).in('status', ['new', 'hidden']);
+      const { error } = await supabase.from('local_deals').insert(r.deals.map(d => ({ ...d, kind: 'clothing', user_id: userId })));
+      if (error) throw new Error(error.message);
+      const gone = (before ?? []).filter(d => String(d.item).toLowerCase() === q.what.toLowerCase()).map(d => d.id);
+      if (gone.length) await supabase.from('local_deals').delete().eq('user_id', userId).in('id', gone);
+    }
+    return { item: q.what, found: r.deals.length, typical_price: r.typical_price, tip: r.tip };
+  } finally { productBusy.delete(userId); }
 }
 
 function headline(kind: LocalKind, deals: LocalDeal[]): { title: string; body: string } | null {

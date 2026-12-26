@@ -38,3 +38,6 @@ export async function logSaving(kind: SavingKind, amount: number, note: string |
   toast.success(`${nzd(amount, true)} added to your savings`)
   return true
 }
+
+/** The NZ date (YYYY-MM-DD) of a timestamp. */
+export const nzDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' })

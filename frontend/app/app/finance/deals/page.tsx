@@ -69,7 +69,12 @@ export default function BigBuysPage() {
     setGoals((g.data ?? []) as Goal[])
     setLoading(false)
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    // Deals → Shopping → Track the price opens the form with the product filled in.
+    const add = new URLSearchParams(window.location.search).get('add')?.trim().slice(0, 80)
+    if (add) { setForm({ ...EMPTY, name: add, condition: 'new' }); setEditing('new'); window.history.replaceState(null, '', window.location.pathname) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   function startEdit(w?: Watch) {
     setEditing(w ? w.id : 'new')

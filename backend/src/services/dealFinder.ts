@@ -472,3 +472,35 @@ Up to ${cats.length > 1 ? '8 deals for each kind' : '15 deals'}. Only sales you 
     .filter((u: any) => u.name && (!u.date || u.date > today())).slice(0, 6);
   return { deals, summary: upcoming };
 }
+
+/** One kind of product ("air fryer") compared across NZ stores. */
+export async function findProduct(p: { what: string; condition: 'new' | 'used' | 'either'; max: number | null; area: string | null; stores: string[] }) {
+  const prompt = `Today is ${today()}. Someone in New Zealand${p.area ? ` (near ${p.area})` : ''} wants to buy this and is comparing prices:
+
+Product: ${p.what}
+Condition: ${p.condition === 'either' ? 'new or second-hand' : p.condition === 'used' ? 'second-hand' : 'new'}
+${p.max ? `Most they'll spend: $${p.max} NZD\n` : ''}${p.stores.length ? `Stores they like: ${p.stores.join(', ')} (check these if they sell it, but include cheaper ones elsewhere)\n` : ''}
+Search New Zealand retailers and price comparison sites (for example PriceSpy NZ, the big NZ retailers, specialist stores${p.condition === 'new' ? '' : ', Trade Me'}) for current prices in NZD. If the product is described broadly, cover a few good-value models that suit most people rather than only the very cheapest. Leave out accessories and parts for it. ${saleNote()}
+
+Reply with JSON only, no other text:
+{"category": "clothing", "home", "electronics", "outdoor" or null, whichever fits the product,
+ "offers": [{"title": brand, model and size, "store": store name, "price": NZD number including GST, "was_price": number or null, "valid_until": YYYY-MM-DD or null, "url": the product's page as found, "note": what matters when choosing (size, capacity, key feature, second-hand condition) in one short sentence or null}],
+ "typical_price": the usual NZ price for this kind of product, number or null,
+ "tip": one or two plain sentences on which offer looks the best value and why, and anything to check before buying}
+
+Up to 10 offers from as many different stores as you can. Only include prices you actually saw in the search results, never estimates. Leave out anything sold outside New Zealand.`;
+  const { text, hosts } = await search(prompt, 6);
+  const r = parse(text);
+  const category = (Object.keys(SHOP_CATEGORIES) as ShopCategory[]).find(c => c === r?.category);
+  const seen = new Set<string>();
+  const deals = (Array.isArray(r?.offers) ? r.offers : [])
+    .map((o: any): LocalDeal => ({ ...cleanDeal(o, hosts), item: p.what, ...(category ? { category } : {}) }))
+    .filter((d: LocalDeal) => {
+      const key = `${d.title}|${d.store}`.toLowerCase();
+      if (!fresh(d) || !d.store || !d.price || (p.max && d.price > p.max) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a: LocalDeal, b: LocalDeal) => a.price! - b.price!).slice(0, 10) as LocalDeal[];
+  return { deals, typical_price: num(r?.typical_price), tip: deals.length ? sentences(r?.tip, 400) : null };
+}

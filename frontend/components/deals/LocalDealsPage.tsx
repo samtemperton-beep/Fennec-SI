@@ -10,10 +10,11 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { STORE_NAMES, SHOP_NAMES, SHOP_CATEGORIES, SHOP_LABEL, shopping, type ShopCategory } from '@/lib/dealSpend'
 import { useDealSpend } from './useDealSpend'
 import { usePrices, FuelBenchmark, FoodBenchmark, FuelReports, NearbySupermarkets, NearbyStations } from './PriceBenchmarks'
+import { ProductSearch } from './ProductSearch'
 import { ShareDealForm, type SharePrefill } from './CommunityDeals'
 import { saleOn } from '@/lib/saleDays'
 import { AddressInput } from '@/components/shared/AddressInput'
-import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, todayNZ, logSaving, isOld, percentOff } from './shared'
+import { H2, SUB, LABEL, BTN, PRIMARY, inp, nzd, niceDate, nzDay, todayNZ, logSaving, isOld, percentOff } from './shared'
 
 // Deals → Groceries, Fuel and Shopping (deals_local_migration.sql). Shopping began
 // as Clothing and is still stored as 'clothing'; deals_shopping_migration.sql
@@ -50,6 +51,9 @@ const COPY: Record<Kind, { title: string; intro: string; empty: string }> = {
   fuel: { title: 'Fuel', intro: 'Twice a week Fennec looks for the cheapest fuel near you and the discounts that apply. Prices change daily, so check before you drive across town.', empty: 'Add your town or suburb, then search.' },
   clothing: { title: 'Shopping', intro: 'Each week Fennec finds sales on now for clothing, home, electronics and outdoor gear at the stores and brands you like, and the big sales coming up.', empty: 'Add a few stores or brands you like, then search.' },
 }
+
+/** Savings and shared deals only have clothing as a kind; other shopping is 'other'. */
+const kindOf = (d: Deal) => (d.kind === 'clothing' && d.category !== 'clothing' && (d.category || d.item) ? 'other' : d.kind)
 
 const chip = (on: boolean): React.CSSProperties => ({ fontSize: 12, padding: '4px 10px', borderRadius: 999, cursor: 'pointer', border: on ? '1px solid var(--primary)' : '1px solid var(--border)', background: on ? 'var(--primary-light)' : 'transparent', color: on ? 'var(--primary)' : 'var(--text)' })
 
@@ -123,6 +127,13 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
     setDeals(ds => status === 'hidden' ? ds.filter(x => x.id !== d.id) : ds.map(x => x.id === d.id ? { ...x, status } : x))
   }
 
+  async function clearProduct(item: string) {
+    const ids = deals.filter(d => d.item?.toLowerCase() === item.toLowerCase() && d.status === 'new').map(d => d.id)
+    const { error } = await supabase.from('local_deals').delete().in('id', ids)
+    if (error) return toast.error(error.message)
+    setDeals(ds => ds.filter(d => !ids.includes(d.id)))
+  }
+
   function startUsing(d: Deal) {
     // A first guess at the saving: the price drop, or for fuel the gap to the area's typical price on a 40 L fill.
     const guess = kind === 'fuel'
@@ -132,14 +143,14 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
   }
   async function confirmUsed() {
     if (!using) return
-    if (await logSaving(kind === 'clothing' && using.category && using.category !== 'clothing' ? 'other' : kind, Number(saved), `${using.title}${using.store ? ` at ${using.store}` : ''}`, true, using.id)) {
+    if (await logSaving(kindOf(using), Number(saved), `${using.title}${using.store ? ` at ${using.store}` : ''}`, true, using.id)) {
       await setStatus(using, 'used'); setUsing(null)
     }
   }
 
   // Share something the search found with Fennec users nearby.
   const shareFound = (d: Deal) => setSharing({
-    kind: kind === 'clothing' && d.category && d.category !== 'clothing' ? 'other' : kind, title: d.title, store: [d.store, d.location].filter(Boolean).join(' ').slice(0, 60) || '',
+    kind: kindOf(d), title: d.title, store: [d.store, d.location].filter(Boolean).join(' ').slice(0, 60) || '',
     price: d.price, was_price: d.was_price, unit: d.unit, url: d.url, expires_on: d.valid_until, local_deal_id: d.id,
   })
 
@@ -160,7 +171,9 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
 
   const last = (p as any)[`last_${kind}_at`] as string | null
   const today = todayNZ()
-  const live = deals.filter(d => !d.valid_until || d.valid_until >= today || d.status === 'used')
+  const current = deals.filter(d => !d.valid_until || d.valid_until >= today || d.status === 'used')
+  // Shopping deals with an item came from Find a product, and are shown there.
+  const live = kind === 'clothing' ? current.filter(d => !d.item) : current
   // Clothing: the biggest discounts first (many sales have no single price). Old finds go last.
   const mineDeals = kind === 'grocery' ? live.filter(d => d.item) : [...live].sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || (kind === 'clothing' ? (percentOff(b) ?? 0) - (percentOff(a) ?? 0) : 0))
   const upcoming = (p.clothing_upcoming ?? []).filter(u => !u.date || u.date > today)
@@ -188,7 +201,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
           <p style={{ color: 'var(--text2)', fontSize: 13, marginTop: 4, maxWidth: 620 }}>{COPY[kind].intro}</p>
         </div>
         <button onClick={search} disabled={searching} style={{ ...PRIMARY, padding: '9px 16px', fontSize: 13 }}>
-          {searching ? <><LoadingSpinner size={13} /> Searching… ({kind === 'clothing' ? 'can take two minutes' : 'up to a minute'})</> : <><IconSearch size={14} /> Search now</>}
+          {searching ? <><LoadingSpinner size={13} /> Searching… ({kind === 'clothing' ? 'can take two minutes' : 'up to a minute'})</> : <><IconSearch size={14} /> {kind === 'clothing' ? 'Search sales now' : 'Search now'}</>}
         </button>
       </div>
 
@@ -204,10 +217,15 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
         </div>
       )}
 
+      {kind === 'clothing' && (
+        <ProductSearch found={current.filter(d => d.item)} onDone={load} onClear={clearProduct}
+          grid={ds => <DealGrid deals={ds} kind={kind} onStatus={setStatus} onUse={startUsing} onShare={shareFound} />} />
+      )}
+
       {/* What to look for */}
       <div className="card" style={{ padding: 20, marginBottom: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <p style={H2}>What to look for</p>
+          <p style={H2}>{kind === 'clothing' ? 'Weekly sales search' : 'What to look for'}</p>
           {!editing && <button onClick={() => setEditing(true)} style={BTN}>Edit</button>}
         </div>
         {!editing ? (
@@ -341,7 +359,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
       {sale && (
         <div className="card" style={{ padding: 16, marginBottom: 20, borderLeft: '3px solid var(--primary)' }}>
           <p style={H2}>{sale.name} sales are on</p>
-          <p style={{ ...SUB, marginTop: 4 }}>{beforeSale ? 'The results below are from before the sales began. Press Search now to see what’s on.' : 'A sale only saves you money on something you were going to buy anyway.'}</p>
+          <p style={{ ...SUB, marginTop: 4 }}>{beforeSale ? 'The results below are from before the sales began. Press Search sales now to see what’s on.' : 'A sale only saves you money on something you were going to buy anyway.'}</p>
         </div>
       )}
       {kind === 'clothing' && upcoming.length ? (
@@ -373,7 +391,7 @@ export function LocalDealsPage({ kind }: { kind: Kind }) {
           {others.length > 0 && <><p style={{ ...H2, margin: '20px 0 10px' }}>Other good specials ({others.length})</p><DealGrid deals={others} kind={kind} onStatus={setStatus} onUse={startUsing} onShare={shareFound} /></>}
         </>
       )}
-      {kind === 'clothing' && <p style={{ ...SUB, marginTop: 14 }}>After one particular thing, like a new fridge? <Link href="/app/finance/deals" style={{ color: 'var(--primary)', fontWeight: 600 }}>Add it to Big buys</Link> and Fennec will track its price.</p>}
+      {kind === 'clothing' && <p style={{ ...SUB, marginTop: 14 }}>Saving for something big, like a new fridge? <Link href="/app/finance/deals" style={{ color: 'var(--primary)', fontWeight: 600 }}>Add it to Big buys</Link> and Fennec will track its price.</p>}
       {last && <p style={{ ...SUB, fontSize: 11, marginTop: 14 }}>Last searched {new Date(last).toLocaleString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Found on the web; prices can differ by store and change, so check before you buy.</p>}
 
       {sharing && (
@@ -411,7 +429,7 @@ function DealGrid({ deals, kind, onStatus, onUse, onShare }: { deals: Deal[]; ki
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }}>
               <p style={{ fontWeight: 700, fontSize: 13 }}>{d.title}</p>
-              <p style={{ ...SUB, fontSize: 11 }}>{[d.store, d.location, d.category ? SHOP_LABEL[d.category] : null].filter(Boolean).join(' · ')}{d.item ? ` · for “${d.item}”` : ''}</p>
+              <p style={{ ...SUB, fontSize: 11 }}>{[d.store, d.location, d.category && !d.item ? SHOP_LABEL[d.category] : null].filter(Boolean).join(' · ')}{d.item && kind === 'grocery' ? ` · for “${d.item}”` : ''}</p>
             </div>
             {d.price !== null && (
               <div style={{ textAlign: 'right' }}>
@@ -421,7 +439,7 @@ function DealGrid({ deals, kind, onStatus, onUse, onShare }: { deals: Deal[]; ki
             )}
           </div>
           {(d.discount || d.note || d.valid_until || percentOff(d) || isOld(d)) && (
-            <p style={{ ...SUB, fontSize: 11 }}>{[d.discount ?? (percentOff(d) ? `${percentOff(d)}% off` : null), d.note, d.valid_until ? `until ${niceDate(d.valid_until)}` : null, isOld(d) ? `seen ${niceDate(d.found_at.slice(0, 10))}, may have ended` : null].filter(Boolean).join(' · ')}</p>
+            <p style={{ ...SUB, fontSize: 11 }}>{[d.discount ?? (percentOff(d) ? `${percentOff(d)}% off` : null), d.note, d.valid_until ? `until ${niceDate(d.valid_until)}` : null, isOld(d) ? `seen ${niceDate(nzDay(d.found_at))}, may have ended` : null].filter(Boolean).join(' · ')}</p>
           )}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {d.url && <a href={d.url} target="_blank" rel="noopener noreferrer nofollow" style={{ ...BTN, textDecoration: 'none' }}>Open <IconExternalLink size={12} /></a>}
